@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="csrf-token" content="{{ csrf_token() }}">
 <title>{{ config('app.name') }}: Malaysian law assistant</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -65,7 +66,7 @@
     <div class="page">
       <div>
         <h1 class="home-title">Ask a question about Malaysian law</h1>
-        <p class="lede">Answers draw on Malaysian Acts, court decisions and the files in your knowledge base. The source sits beside every point, so you can check it.</p>
+        <p class="lede">Answers come from Claude’s knowledge of Malaysian Acts and court decisions. The source is named beside every point, so you can check it.</p>
 
         <div id="slot-home">
           <form class="composer" id="composer" autocomplete="off">
@@ -94,7 +95,6 @@
                 <li>Federal Acts and subsidiary legislation</li>
                 <li>State enactments and ordinances, including Sabah and Sarawak</li>
                 <li>Decisions of Malaysian courts and the Industrial Court</li>
-                <li>Files in your knowledge base</li>
               </ul>
               <p class="pop-foot">It declines questions on the law of other countries.</p>
             </div>
@@ -108,7 +108,7 @@
             <li><button type="button" data-ask="Can we dismiss an employee for poor performance?"><span class="ex-q">Can we dismiss an employee for poor performance?</span><span class="ex-area">Employment</span></button></li>
             <li><button type="button" data-ask="Draft a defence to the claim for unpaid invoices"><span class="ex-q">Draft a defence to the claim for unpaid invoices</span><span class="ex-area">Draft you can download</span></button></li>
             <li><button type="button" data-ask="How long do I have to sue for breach of contract?"><span class="ex-q">How long do I have to sue for breach of contract?</span><span class="ex-area">Contract</span></button></li>
-            <li><button type="button" data-ask="What is the notice period in Singapore?"><span class="ex-q">What is the notice period in Singapore?</span><span class="ex-area">Shows an out-of-scope reply</span></button></li>
+            <li><button type="button" data-ask="What is the notice period in Singapore?"><span class="ex-q">What is the notice period in Singapore?</span><span class="ex-area">Outside Malaysian law</span></button></li>
           </ul>
         </div>
       </div>

@@ -277,6 +277,28 @@ main { margin-left: var(--rail); min-height: 100vh; container-type: inline-size;
 .blk.ans { margin-top: 1.15rem; }
 .txt { font: 400 1rem/1.625 var(--sans); color: #1F1F1F; }
 .txt p + p { margin-top: 1rem; }
+.txt > * + * { margin-top: 1rem; }
+.txt h3 { font: 600 1.08rem/1.35 var(--sans); letter-spacing: -.005em; color: var(--ink); }
+.txt h3 + * { margin-top: .5rem; }
+.txt ul, .txt ol { padding-left: 1.35rem; }
+.txt ul { list-style: disc; }
+.txt ul ul { list-style: circle; }
+.txt ol { list-style: decimal; }
+.txt li + li, .txt li > ul, .txt li > ol { margin-top: .35rem; }
+.txt strong { font-weight: 600; color: var(--ink); }
+.txt a { color: var(--ink); text-decoration: underline; text-underline-offset: 2px; }
+.txt code, .txt pre { font: 400 .9em/1.5 ui-monospace, Consolas, monospace; background: var(--wash); border-radius: 4px; }
+.txt code { padding: .1em .3em; }
+.txt pre { padding: .75rem .9rem; overflow-x: auto; }
+.txt blockquote { padding-left: .9rem; border-left: 3px solid var(--ink); color: var(--ink-2); }
+.md-table { overflow-x: auto; }
+.md-table table { border-collapse: collapse; width: 100%; font-size: .94rem; }
+.md-table th, .md-table td { padding: .5rem .7rem; border: 1px solid var(--line); text-align: left; vertical-align: top; }
+.md-table th { background: var(--wash); font-weight: 600; }
+.src-more { color: var(--muted); font-size: .88rem; }
+.turn-note { margin-top: 1.15rem; padding: .7rem .9rem; background: var(--wash); border-radius: 8px; font-size: .92rem; color: var(--ink-2); }
+.turn-note.is-error { background: var(--paper); border: 2px solid var(--ink); color: var(--ink); font-weight: 600; }
+.thread-wait { color: var(--muted); }
 .txt.plain { font-family: var(--sans); font-size: 1rem; line-height: 1.55; color: var(--ink-2); }
 
 .claim { border-radius: 2px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }

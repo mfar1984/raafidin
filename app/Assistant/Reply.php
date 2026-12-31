@@ -1,0 +1,45 @@
+<?php
+
+namespace App\Assistant;
+
+/**
+ * A finished answer and how it ended.
+ */
+final readonly class Reply
+{
+    public function __construct(
+        public string $text,
+        public ?string $stopReason,
+        public ?string $model = null,
+        public ?int $inputTokens = null,
+        public ?int $outputTokens = null,
+    ) {}
+
+    /**
+     * True when the answer is real but ran into the length limit.
+     */
+    public function cutOff(): bool
+    {
+        return in_array($this->stopReason, ['max_tokens', 'model_context_window_exceeded'], true) && trim($this->text) !== '';
+    }
+
+    /**
+     * A plain reason when there is no usable answer, else null.
+     */
+    public function failure(): ?string
+    {
+        if ($this->stopReason === 'refusal') {
+            return 'Claude declined to answer this question.';
+        }
+
+        if (trim($this->text) === '') {
+            return 'Claude sent back an empty answer. Ask again.';
+        }
+
+        if ($this->cutOff() || in_array($this->stopReason, ['end_turn', 'stop_sequence'], true)) {
+            return null;
+        }
+
+        return 'The answer stopped before it was finished. Ask again.';
+    }
+}

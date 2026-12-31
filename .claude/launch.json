@@ -3,8 +3,8 @@
   "configurations": [
     {
       "name": "app",
-      "runtimeExecutable": "php",
-      "runtimeArgs": ["artisan", "serve", "--host=127.0.0.1", "--port=8000"],
+      "runtimeExecutable": "cmd",
+      "runtimeArgs": ["/c", "set ANTHROPIC_API_KEY=&& set ANTHROPIC_AUTH_TOKEN=&& php artisan serve --host=127.0.0.1 --port=8000"],
       "port": 8000
     },
     {

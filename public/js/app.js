@@ -5,123 +5,6 @@
   const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const wait = ms => new Promise(r => setTimeout(r, calm ? 0 : ms));
 
-  /* ---------- Sample replies. Design content only: the live app gets these from the API. ---------- */
-  const c = (n, text) => '<span class="claim" data-n="' + n + '">' + text + '</span><button type="button" class="ref" data-n="' + n + '" aria-label="Source ' + n + '">' + n + '</button>';
-
-  const NOTE = {
-    ira20_1: { cite: 'Industrial Relations Act 1967 (Act 177), s 20(1)', kind: 'Statute',
-      quote: 'Where a workman … considers that he has been dismissed without just cause or excuse by his employer, he may make representations in writing to the Director General to be reinstated …' },
-    ieproject: { cite: 'I.E. Project Sdn Bhd v Tan Lee Seng [1987] 1 ILR 165', kind: 'Industrial Court award',
-      sum: 'Sets out the test for performance dismissals: a warning, a fair chance to improve, and continued failure to improve.' },
-    goon: { cite: 'Goon Kwee Phoy v J & P Coats (M) Bhd [1981] 2 MLJ 129', kind: 'Federal Court decision',
-      quote: 'If the employer chooses to give a reason for the action taken by him, the duty of the Industrial Court will be to enquire whether that excuse or reason has or has not been made out.' },
-    handbook: { cite: 'Employee handbook 2024.pdf, page 12', kind: 'Your file', yours: true,
-      quote: 'A performance improvement plan of not less than three (3) months shall be issued before termination on grounds of performance.' },
-    ea12: { cite: 'Employment Act 1955 (Act 265), s 12(2)', kind: 'Statute',
-      sum: 'Minimum notice where the contract is silent: 4 weeks under two years of service, 6 weeks from two to under five years, 8 weeks from five years.' },
-    ea13: { cite: 'Employment Act 1955 (Act 265), s 13(1)', kind: 'Statute',
-      sum: 'Either party may end the contract without notice by paying the other the wages that would have been earned during the notice period.' },
-    ira20_1a: { cite: 'Industrial Relations Act 1967 (Act 177), s 20(1A)', kind: 'Statute',
-      quote: 'The Director General shall not entertain any representations under subsection (1) unless such representations are filed within sixty days of the dismissal …' },
-    la6: { cite: 'Limitation Act 1953 (Act 254), s 6(1)(a)', kind: 'Statute',
-      quote: '… the following actions shall not be brought after the expiration of six years from the date on which the cause of action accrued, that is to say: (a) actions founded on a contract or on tort …' },
-    roc18: { cite: 'Rules of Court 2012, Order 18 rule 2', kind: 'Rules of Court',
-      sum: 'A defendant who has entered an appearance serves the defence within 14 days after the time limited for appearing, or after the statement of claim is served, whichever is later.' },
-    roc92: { cite: 'Rules of Court 2012, Order 92 rule 1', kind: 'Rules of Court',
-      sum: 'Documents used in court are to be in the national language, and may be accompanied by an English translation.' },
-    lo: { cite: 'Limitation Ordinance (Sabah Cap. 72) and Limitation Ordinance (Sarawak Cap. 49)', kind: 'State ordinances',
-      sum: 'Sabah and Sarawak each have their own limitation periods. The Limitation Act 1953 does not apply there.' }
-  };
-
-  const REPLIES = {
-    dismissal: {
-      steps: ['Searching Malaysian Acts and court decisions', 'Searching your knowledge base', 'Reading 6 sources'],
-      blocks: [
-        { html: '<p>' + c(1, 'Yes, poor performance can justify dismissal, but only where you can show just cause or excuse.') + ' An employee who thinks the dismissal was unfair can ask to be reinstated, and it is then for the employer to prove the reason and show the process was fair.</p>', notes: ['ira20_1'] },
-        { html: '<p>' + c(2, 'Before dismissing for performance, the Industrial Court generally expects three things: the employee was warned, was given a reasonable chance to improve, and still did not improve.') + ' Keep a written record of each step.</p>', notes: ['ieproject'] },
-        { html: '<p>' + c(3, 'State the real reason. Once you give a reason for the dismissal, the court asks whether that reason has been made out,') + ' so a reason you cannot prove will fail.</p>', notes: ['goon'] },
-        { html: '<p>' + c(4, 'Your own handbook adds a step: a performance improvement plan of at least three months before any dismissal for performance.') + ' Skipping it would weaken your position.</p>', notes: ['handbook'] },
-        { html: '<p>' + c(5, 'If you go ahead, give the notice the contract requires. Where the Employment Act 1955 applies and the contract is silent, the notice cannot be shorter than the statutory minimum.') + ' ' + c(6, 'The employee then has 60 days from the dismissal to file a claim for reinstatement.') + '</p>', notes: ['ea12', 'ira20_1a'] }
-      ],
-      next: ['Draft a performance warning letter', 'What can the Industrial Court award?']
-    },
-    limitation: {
-      steps: ['Searching Malaysian Acts and court decisions', 'Reading 2 sources'],
-      blocks: [
-        { html: '<p>' + c(1, 'In Peninsular Malaysia you have six years to sue for breach of contract.') + ' Time runs from the date the cause of action accrued. For a contract that is normally the date of the breach, not the date you found out about it.</p>', notes: ['la6'] },
-        { html: '<p>' + c(2, 'Sabah and Sarawak are different. Each has its own Limitation Ordinance, with its own periods.') + ' Tell me which state the contract is connected to and I will check the period that applies.</p>', notes: ['lo'] }
-      ],
-      next: ['The contract is in Sabah', 'Does a part payment restart the six years?']
-    },
-    notice: {
-      steps: ['Searching Malaysian Acts and court decisions', 'Reading 2 sources'],
-      blocks: [
-        { html: '<p>The notice period is whatever the employment contract says, and it must be the same for employer and employee. ' + c(1, 'If the contract says nothing, the Employment Act 1955 sets a minimum of 4, 6 or 8 weeks, depending on length of service.') + '</p>', notes: ['ea12'] },
-        { html: '<p>' + c(2, 'Either side can also end the contract at once by paying wages in place of notice.') + '</p>', notes: ['ea13'] }
-      ],
-      next: ['Can we dismiss an employee for poor performance?']
-    },
-    outside: {
-      steps: ['Checking the question is about Malaysian law'],
-      blocks: [
-        { plain: true, html: '<p>I only answer questions on Malaysian law, so I can’t advise on the law of another country.</p><p>If the employee works in Malaysia, or the contract is governed by Malaysian law, ask me about that instead.</p>' }
-      ],
-      next: ['What notice period applies under Malaysian law?']
-    },
-    defence: {
-      steps: ['Reading the claim', 'Searching Malaysian Acts and court decisions', 'Writing the draft'],
-      blocks: [
-        { plain: true, html: '<p>Here is a first draft of the defence. Anything in square brackets needs your facts.</p>' },
-        { draft: 'defence' },
-        { html: '<p>' + c(1, 'Serve the defence within 14 days after the time for entering an appearance, or after the statement of claim was served, whichever is later.') + ' ' + c(2, 'In Peninsular Malaysia it is filed in Bahasa Malaysia, and an English translation may go with it.') + '</p>', notes: ['roc18', 'roc92'] }
-      ],
-      next: ['Discuss the defence first', 'Draft an update message to the client']
-    },
-    discuss: {
-      steps: ['Reading the claim'],
-      blocks: [
-        { plain: true, html: '<p>Let’s settle the approach before I draft. Three answers will shape the defence:</p><p>1. Do you dispute owing anything at all, or only the amount?</p><p>2. Were any goods defective or short, and did you complain in writing at the time?</p><p>3. On what date were you served with the claim? The time for the defence runs from then.</p><p>Answer what you can, or tell me to draft with what is already in the case folder.</p>' }
-      ],
-      next: ['Draft the defence now']
-    },
-    lod: {
-      steps: ['Searching Malaysian Acts and court decisions', 'Writing the draft'],
-      blocks: [
-        { plain: true, html: '<p>Here is a draft letter of demand. Anything in square brackets needs your facts.</p>' },
-        { draft: 'lod' }
-      ],
-      next: ['Draft a defence to the claim for unpaid invoices']
-    },
-    clientmsg: {
-      steps: ['Reading the case folder', 'Writing the draft'],
-      blocks: [
-        { plain: true, html: '<p>Here is an update you can send to the client by WhatsApp or email. Anything in square brackets needs your facts.</p>' },
-        { draft: 'clientmsg' }
-      ],
-      next: ['Draft a letter of demand', 'Draft a defence to the claim for unpaid invoices']
-    },
-    preview: {
-      steps: ['Searching Malaysian Acts and court decisions'],
-      blocks: [
-        { plain: true, html: '<p>This is a design preview, so only the sample questions have answers. Once the app is connected, your answer appears here with its sources in the margin.</p>' }
-      ],
-      next: ['Can we dismiss an employee for poor performance?', 'How long do I have to sue for breach of contract?']
-    }
-  };
-
-  function pick(text) {
-    const t = text.toLowerCase();
-    if (/\b(singapore|indonesia|thailand|brunei|united kingdom|england|english law|american|india|australia|hong kong|philippines)\b/.test(t) && !/malaysia/.test(t)) return 'outside';
-    if (/discuss|bincang/.test(t) && /defen|draft|draf|pembelaan/.test(t)) return 'discuss';
-    if (/message|mesej|whatsapp|e-?mel|email/.test(t) && /draft|draf|update|kemas|client|klien|write|tulis/.test(t)) return 'clientmsg';
-    if (/defen[cds]|pembelaan/.test(t)) return 'defence';
-    if (/letter of demand|surat tuntutan/.test(t)) return 'lod';
-    if (/poor performance|dismiss/.test(t)) return 'dismissal';
-    if (/how long.*sue|limitation|time limit|breach of contract/.test(t)) return 'limitation';
-    if (/notice period/.test(t)) return 'notice';
-    return 'preview';
-  }
-
   /* ---------- Shared helpers ---------- */
   const svg = d => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>';
   const ICON = {
@@ -161,19 +44,9 @@
     { id: 3, name: 'Poor performance dismissal', client: 'Contoh Maju Sdn Bhd', authority: 'Industrial Court, Kuala Lumpur', number: '4/4-123/26', updated: ago(14), files: [
       doc('Employee handbook 2024.pdf', '2.1 MB', 14) ] }
   ];
-  const chats = [
-    { id: 1, title: 'Dismissal for poor performance', at: ago(0), turns: [
-      { text: 'Can we dismiss an employee for poor performance?', used: [{ type: 'folder', name: 'Poor performance dismissal', count: 1 }], key: 'dismissal' } ] },
-    { id: 2, title: 'Time limit to sue on the supply contract', at: ago(1), turns: [
-      { text: 'Draft a letter of demand', used: [], key: 'lod' } ],
-      archive: [ { at: ago(3), turns: [
-        { text: 'How long do I have to sue for breach of contract?', used: [{ type: 'folder', name: 'Unpaid invoices claim', count: 3 }, { type: 'upload', name: 'Photo of signed delivery order.jpg', size: '142 KB', added: ago(3) }], key: 'limitation' } ] } ] },
-    { id: 3, title: 'Notice period for a resignation', at: ago(5), turns: [
-      { text: 'What notice period applies under Malaysian law?', used: [], key: 'notice' },
-      { text: 'What is the notice period in Singapore?', used: [], key: 'outside' } ] }
-  ];
+  /* The person's chats, newest first. Titles come first; the questions of a chat are fetched when it is opened. */
+  const chats = [];
   /* A long chat is split: its earlier part is archived, kept with the chat, and can be opened again. */
-  const ARCHIVE_AFTER = 6;   /* stands in for the token limit in this preview */
   const allTurns = c => (c.archive || []).reduce((list, part) => list.concat(part.turns), []).concat(c.turns);
   function chatFiles(c) {
     const seen = [], out = [];
@@ -188,56 +61,6 @@
   let current = null;
   let attachments = [];
   let panelOpen = true;
-
-  /* Sample drafts. Design content only: the live app gets these from the API. */
-  const DRAFTS = {
-    defence: {
-      title: 'Defence, first draft',
-      file: 'Defence - unpaid invoices claim (draft).doc',
-      html: `<p class="c">IN THE SESSIONS COURT AT KUALA LUMPUR<br>IN THE FEDERAL TERRITORY OF KUALA LUMPUR, MALAYSIA<br>CIVIL SUIT NO: WA-B52NCC-123-03/2026</p>
-<p class="c">BETWEEN</p>
-<p class="c">[PLAINTIFF’S NAME] … PLAINTIFF</p>
-<p class="c">AND</p>
-<p class="c">[DEFENDANT’S NAME] … DEFENDANT</p>
-<p class="c"><strong>DEFENCE</strong></p>
-<p>1. Save as expressly admitted below, the Defendant denies each and every allegation in the Statement of Claim as if each were set out and traversed in turn.</p>
-<p>2. Paragraphs [1] and [2] of the Statement of Claim are admitted.</p>
-<p>3. The Defendant admits that it entered into the supply agreement dated [date] with the Plaintiff, and will refer to its full terms at trial.</p>
-<p>4. Paragraph [5] of the Statement of Claim is denied. The goods delivered under invoices [numbers] were [short / defective], in that [particulars]. The Defendant notified the Plaintiff in writing on [date].</p>
-<p>5. Further or in the alternative, the Defendant has paid RM[amount] towards the invoices, which the Plaintiff has failed to credit.</p>
-<p>6. The Defendant denies that it owes the Plaintiff RM[amount] or any sum, and denies that the Plaintiff is entitled to interest or to any of the relief claimed.</p>
-<p>7. [If it applies] The Defendant will set off against any sum found due the loss it suffered from the defective goods, particulars of which are [particulars].</p>
-<p>WHEREFORE the Defendant prays that the Plaintiff’s claim be dismissed with costs.</p>
-<p>Dated [date]</p>
-<p>……………………………………<br>Solicitors for the Defendant</p>
-<p>This Defence is filed by Messrs A.R Majidi &amp; Co, solicitors for the Defendant, whose address for service is [address].</p>`
-    },
-    clientmsg: {
-      title: 'Update message to the client (WhatsApp or email)',
-      file: 'Client update message (draft).doc',
-      html: `<p>Assalamualaikum / Salam sejahtera [nama klien],</p>
-<p>Makluman terkini: draf pembelaan bagi tuntutan invois tertunggak telah siap disediakan. Kami BELUM memfailkannya.</p>
-<p>Sebelum pembelaan difailkan, mohon hantar kepada kami:<br>1. Salinan invois dan nota serahan yang dipertikaikan;<br>2. Bukti bayaran yang telah dibuat (resit, slip pindahan wang atau penyata bank);<br>3. Sebarang surat atau mesej aduan kepada pembekal mengenai barang yang rosak atau tidak cukup.</p>
-<p>PERINGATAN: Sekiranya pihak plaintif atau peguam mereka menghubungi tuan, atau tuan menerima sebarang dokumen mahkamah, sila hantar kepada kami dengan segera. Jangan balas sendiri.</p>
-<p>Sebaik sahaja dokumen di atas kami terima, kami akan memuktamadkan pembelaan dan memaklumkan tarikh pemfailan.</p>
-<p>Terima kasih.<br>A.R Majidi &amp; Co</p>`
-    },
-    lod: {
-      title: 'Letter of demand, first draft',
-      file: 'Letter of demand (draft).doc',
-      html: `<p>Our ref: [reference]<br>Date: [date]</p>
-<p>BY A.R. REGISTERED POST AND EMAIL</p>
-<p>[Recipient’s name]<br>[Address]</p>
-<p>Dear Sirs,</p>
-<p><strong>DEMAND FOR PAYMENT OF RM[amount]: UNPAID INVOICES</strong></p>
-<p>1. We act for [client’s name] (“our client”).</p>
-<p>2. Our client supplied goods to you under the supply agreement dated [date]. Invoices [numbers], totalling RM[amount], remain unpaid although payment fell due on [date].</p>
-<p>3. We are instructed to demand, and hereby demand, payment of RM[amount] within fourteen (14) days of the date of this letter.</p>
-<p>4. If payment is not received in full by then, our client will start legal proceedings against you without further notice, and will claim interest and costs.</p>
-<p>Yours faithfully,</p>
-<p>A.R Majidi &amp; Co</p>`
-    }
-  };
 
   /* ---------- Views ---------- */
   const views = { home: $('#view-home'), chat: $('#view-chat'), search: $('#view-search'), kb: $('#view-kb'), 'case': $('#view-case'), settings: $('#view-settings') };
@@ -289,15 +112,32 @@
   }
 
   /* Resume: put a past chat back on screen, ready for the next question. */
-  function openChat(c) {
+  async function openChat(c) {
     current = c;
     thread.innerHTML = '';
-    archiveBars(c);
-    c.turns.forEach(t => renderTurn(t, false));
-    syncChatFiles();
+    suggest([]);
     titleInput.value = c.title;
     renderPanel();
     show('chat');
+    if (!c.loaded) {
+      thread.append(el('p', 'thread-wait', 'Opening the chat…'));
+      try {
+        const d = await getJson('/chats/' + c.id);
+        c.turns = d.turns.map(turnOf);
+        c.archive = d.archive.map(p => ({ at: new Date(p.at), turns: p.turns.map(turnOf) }));
+        c.loaded = true;
+      } catch (err) {
+        if (current === c) thread.innerHTML = '<p class="thread-wait">This chat could not be opened. Check the connection, then open it again.</p>';
+        return;
+      }
+      if (current !== c) return;
+      thread.innerHTML = '';
+    }
+    archiveBars(c);
+    c.turns.forEach(t => renderTurn(t));
+    const last = c.turns[c.turns.length - 1];
+    if (last && !busy) suggest(readAnswer(last.answer).next);
+    syncChatFiles();
     window.scrollTo(0, document.documentElement.scrollHeight);
     input.focus({ preventScroll: true });
   }
@@ -313,70 +153,198 @@
   }));
   $('#new-chat').addEventListener('click', newChat);
 
-  /* ---------- Chat title: click, type, done ---------- */
+  /* ---------- Chat title: click, type, done. The new name is saved on the server. ---------- */
   let titleBefore = '';
   titleInput.addEventListener('focus', () => { titleBefore = titleInput.value; });
   titleInput.addEventListener('input', () => {
     const v = titleInput.value.trim();
     if (current && v) { current.title = v; renderPanel(); }
   });
-  titleInput.addEventListener('blur', () => { if (current) titleInput.value = current.title; });
+  titleInput.addEventListener('blur', () => {
+    if (!current) return;
+    titleInput.value = current.title;
+    if (current.id && current.title !== titleBefore) {
+      const c = current, old = titleBefore;
+      sendJson('PATCH', '/chats/' + c.id, { title: c.title }).catch(() => {
+        c.title = old; renderPanel();
+        if (current === c) titleInput.value = old;
+      });
+    }
+  });
   titleInput.addEventListener('keydown', e => {
     if (e.key === 'Enter') { e.preventDefault(); titleInput.blur(); }
     if (e.key === 'Escape' && current) { current.title = titleBefore; renderPanel(); titleInput.blur(); }
   });
 
-  /* ---------- Asking ---------- */
-  function noteEl(key, n) {
-    const d = NOTE[key];
+  /* ---------- Reading an answer ----------
+     Claude writes Markdown, marks each statement of law with its source number like [1], and adds
+     <source>, <draft> and <next> tags. The format is set in app/Assistant/SystemPrompt.php: change the two together. */
+  function inline(text, refs) {
+    const keep = [];
+    let out = esc(text).replace(/`([^`\n]+)`/g, (m, code) => { keep.push('<code>' + code + '</code>'); return '\u0001' + (keep.length - 1) + '\u0001'; });
+    out = out.replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+    out = out.replace(/\*\*([^*\n]+?)\*\*/g, '<strong>$1</strong>').replace(/(^|[^*\w])\*([^*\s][^*\n]*?)\*(?![*\w])/g, '$1<em>$2</em>');
+    if (refs) out = out.replace(/\s*\[(\d{1,3})\]/g, (m, n) => '<button type="button" class="ref" data-n="' + n + '" aria-label="Source ' + n + '">' + n + '</button>');
+    return out.replace(/\u0001(\d+)\u0001/g, (m, i) => keep[+i]);
+  }
+  const LI = /^(\s*)([-*+]|\d{1,3}[.)])\s+(.*)$/;
+  const isRule = l => /^\s*([-*_])(\s*\1){2,}\s*$/.test(l);
+  const isTableRow = l => /^\s*\|.*\|\s*$/.test(l);
+  const cells = l => l.trim().replace(/^\||\|$/g, '').split('|').map(x => x.trim());
+  const startsBlock = l => /^(#{1,4}\s|```|\s*>)/.test(l) || LI.test(l) || isRule(l) || isTableRow(l);
+  function listHtml(items) {
+    let html = ''; const stack = [];
+    items.forEach(it => {
+      while (stack.length > 1 && it.indent < stack[stack.length - 1].indent) html += '</li></' + stack.pop().tag + '>';
+      if (!stack.length || it.indent > stack[stack.length - 1].indent) {
+        const tag = it.ordered ? 'ol' : 'ul';
+        html += '<' + tag + (it.ordered && it.start > 1 ? ' start="' + it.start + '"' : '') + '>';
+        stack.push({ indent: it.indent, tag: tag });
+      } else html += '</li>';
+      html += '<li>' + it.html;
+    });
+    while (stack.length) html += '</li></' + stack.pop().tag + '>';
+    return html;
+  }
+  /* Markdown to a list of blocks: { kind, html }. Text is escaped first, so nothing in an answer runs as markup. */
+  function mdBlocks(src) {
+    const lines = src.split('\n'), out = [];
+    let i = 0, m;
+    while (i < lines.length) {
+      const line = lines[i];
+      if (!line.trim()) { i++; continue; }
+      if (/^```/.test(line)) {
+        const buf = []; i++;
+        while (i < lines.length && !/^```/.test(lines[i])) buf.push(lines[i++]);
+        i++; out.push({ kind: 'pre', html: '<pre>' + esc(buf.join('\n')) + '</pre>' }); continue;
+      }
+      if ((m = /^(#{1,4})\s+(.*)$/.exec(line))) { out.push({ kind: 'head', html: '<h3>' + inline(m[2].replace(/\s+#+\s*$/, ''), true) + '</h3>' }); i++; continue; }
+      if (isRule(line)) { i++; continue; }
+      if (isTableRow(line) && i + 1 < lines.length && /^\s*\|?[\s:|-]*-[\s:|-]*\|?\s*$/.test(lines[i + 1])) {
+        const head = cells(line), rows = []; i += 2;
+        while (i < lines.length && isTableRow(lines[i])) rows.push(cells(lines[i++]));
+        out.push({ kind: 'table', html: '<div class="md-table"><table><thead><tr>' + head.map(h => '<th>' + inline(h, true) + '</th>').join('') + '</tr></thead><tbody>' +
+          rows.map(r => '<tr>' + head.map((h, k) => '<td>' + inline(r[k] || '', true) + '</td>').join('') + '</tr>').join('') + '</tbody></table></div>' });
+        continue;
+      }
+      if (/^\s*>/.test(line)) {
+        const buf = [];
+        while (i < lines.length && /^\s*>/.test(lines[i])) buf.push(lines[i++].replace(/^\s*>\s?/, ''));
+        out.push({ kind: 'quote', html: '<blockquote>' + buf.map(x => inline(x, true)).join('<br>') + '</blockquote>' }); continue;
+      }
+      if (LI.test(line)) {
+        const items = [];
+        while (i < lines.length) {
+          if ((m = LI.exec(lines[i]))) {
+            items.push({ indent: m[1].length, ordered: /\d/.test(m[2]), start: parseInt(m[2], 10) || 1, html: inline(m[3], true) }); i++;
+          } else if (lines[i].trim() && /^\s{2,}/.test(lines[i]) && items.length) {
+            items[items.length - 1].html += '<br>' + inline(lines[i].trim(), true); i++;
+          } else if (!lines[i].trim() && i + 1 < lines.length && LI.test(lines[i + 1])) { i++; }
+          else break;
+        }
+        out.push({ kind: 'list', html: listHtml(items) }); continue;
+      }
+      const buf = [];
+      while (i < lines.length && lines[i].trim() && !(buf.length && startsBlock(lines[i]))) buf.push(lines[i++]);
+      out.push({ kind: 'p', html: '<p>' + buf.map(x => inline(x.trim(), true)).join('<br>') + '</p>' });
+    }
+    return out;
+  }
+  /* A document is kept as written: numbered paragraphs stay numbered, line breaks stay, "^ " centres a line. */
+  function draftHtml(src) {
+    return src.split(/\n\s*\n/).map(par => {
+      let lines = par.split('\n').filter(x => x.trim());
+      if (!lines.length) return '';
+      const centred = lines.every(x => /^\^\s?/.test(x));
+      lines = lines.map(x => x.replace(/^\^\s?/, '').replace(/^#{1,4}\s+(.*)$/, '**$1**'));
+      return '<p' + (centred ? ' class="c"' : '') + '>' + lines.map(x => inline(x, false)).join('<br>') + '</p>';
+    }).join('');
+  }
+  const TAGS = ['<source', '<draft', '<next', '</source>', '</draft>', '</next>'];
+  /* Splits what Claude wrote into the answer text, the documents, the sources and the follow-up questions.
+     live = the answer is still arriving, so a half-written tag at the end is held back. */
+  function readAnswer(raw, live) {
+    const out = { parts: [], sources: {}, next: [] };
+    let text = String(raw || '').replace(/\r/g, '');
+    text = text.replace(/<source\s+([^>]*)>([\s\S]*?)<\/source>/g, (m, attrs, body) => {
+      const attr = name => (new RegExp('\\b' + name + '="([^"]*)"').exec(attrs) || [])[1] || '';
+      if (attr('n')) out.sources[attr('n')] = { kind: attr('kind'), cite: attr('cite') || body.trim(), sum: attr('cite') ? body.trim() : '' };
+      return '';
+    });
+    text = text.replace(/<next>([\s\S]*?)(<\/next>|$)/, (m, body, end) => {
+      if (end) out.next = body.split('\n').map(x => x.replace(/^\s*(?:[-*]|\d+[.)])\s*/, '').trim()).filter(Boolean).slice(0, 3);
+      return '';
+    });
+    if (live) {
+      text = text.replace(/<source\s[^>]*>[^<]*$/, '');
+      const at = text.lastIndexOf('<');
+      if (at >= 0 && !text.slice(at).includes('>')) {
+        const head = text.slice(at).split(/\s/)[0];
+        if (TAGS.some(t => t.startsWith(head) || head.startsWith(t))) text = text.slice(0, at);
+      }
+    }
+    const re = /<draft(?:\s+title="([^"]*)")?\s*>([\s\S]*?)(<\/draft>|$)/g;
+    let last = 0, m;
+    while ((m = re.exec(text))) {
+      if (text.slice(last, m.index).trim()) out.parts.push({ text: text.slice(last, m.index) });
+      out.parts.push({ draft: { title: (m[1] || 'Draft').trim(), md: m[2].trim() } });
+      last = re.lastIndex;
+      if (!m[3]) break;
+    }
+    if (text.slice(last).trim()) out.parts.push({ text: text.slice(last) });
+    return out;
+  }
+  function noteEl(src, n) {
     const note = el('div', 'note'); note.dataset.n = n; note.tabIndex = 0;
-    let body = '<p class="cite">' + d.cite + '</p><p class="kind' + (d.yours ? ' yours' : '') + '">' + d.kind + '</p>';
-    let more = '';
-    if (d.quote) more += '<blockquote><span>“' + d.quote + '”</span></blockquote>';
-    if (d.sum) more += '<p class="sum">' + d.sum + '</p>';
-    note.innerHTML = '<span class="num">' + n + '</span><div>' + body + '</div>' + (more ? '<div class="more">' + more + '</div>' : '');
+    note.innerHTML = '<span class="num">' + esc(n) + '</span><div><p class="cite">' + esc(src.cite) + '</p>' + (src.kind ? '<p class="kind">' + esc(src.kind) + '</p>' : '') + '</div>' +
+      (src.sum ? '<div class="more"><p class="sum">' + esc(src.sum) + '</p></div>' : '');
     return note;
   }
+  /* Draws the answer of a turn: each paragraph with its sources beside it, then any document. */
+  function paintAnswer(turn, t, live) {
+    $$('.blk.ans, .turn-note', turn).forEach(x => x.remove());
+    const a = readAnswer(t.answer, live), shown = {};
+    const block = (html, full) => { const b = el('div', 'blk ans' + (full ? ' full' : '')); if (html != null) b.append(el('div', 'txt', html)); turn.append(b); return b; };
+    a.parts.forEach(p => {
+      if (p.draft) { block(null, true).append(draftEl(p.draft)); return; }
+      /* A heading stays with the paragraph under it. */
+      const groups = [];
+      mdBlocks(p.text).forEach((b, k, all) => {
+        if (k && all[k - 1].kind === 'head') groups[groups.length - 1] += b.html; else groups.push(b.html);
+      });
+      groups.forEach(html => {
+        const blk = block(html), notes = el('aside', 'notes');
+        $$('.ref', blk).forEach(r => {
+          const n = r.dataset.n;
+          if (shown[n] || !a.sources[n]) return;
+          shown[n] = true; notes.append(noteEl(a.sources[n], n));
+        });
+        if (notes.children.length) notes.setAttribute('aria-label', 'Sources for this paragraph');
+        blk.append(notes);
+      });
+    });
+    const unused = Object.keys(a.sources).filter(n => !shown[n]);
+    if (unused.length && !live) {
+      const blk = block('<p class="src-more">Also relied on:</p>'), notes = el('aside', 'notes');
+      unused.forEach(n => notes.append(noteEl(a.sources[n], n)));
+      blk.append(notes);
+    }
+    if (live) return a;
+    if (t.cut) turn.append(el('p', 'turn-note', 'The answer reached the length limit and stops here. Ask for the rest in a new question.'));
+    if (t.error) { const p = el('p', 'turn-note is-error'); p.setAttribute('role', 'alert'); p.textContent = t.error; turn.append(p); }
+    return a;
+  }
 
-  /* Draws one question and its answer. live = the answer arrives step by step; otherwise it is shown at once. */
-  async function renderTurn(t, live, into) {
-    const reply = REPLIES[t.key];
+  /* Draws one question and its answer, and returns the element. */
+  function renderTurn(t, live, into) {
     const turn = el('article', 'turn' + (live ? ' enter' : ''));
     const q = el('div', 'blk'); const qin = el('div'); const h = el('h2', 'question'); h.textContent = t.text; qin.append(who('you'), h);
     if (t.used.length) { const r = el('div', 'q-attached'); t.used.forEach(a => r.append(chipEl(a))); qin.append(r); }
     q.append(qin);
-    const speaker = who('ai');
-    turn.append(q, speaker);
+    turn.append(q, who('ai'));
     (into || thread).append(turn);
-
-    if (live) {
-      suggest([]);
-      const status = el('div', 'status', '<i></i><span></span>');
-      speaker.classList.add('is-working');
-      turn.append(status);
-      turn.scrollIntoView({ behavior: calm ? 'auto' : 'smooth', block: 'start' });
-      const steps = reply.steps.slice();
-      if (t.key !== 'outside') {
-        const single = t.used.filter(a => a.type !== 'folder');
-        if (single.length) steps.splice(1, 0, single.length === 1 ? 'Reading ' + single[0].name : 'Reading ' + single.length + ' attached files');
-        t.used.filter(a => a.type === 'folder').forEach(a => steps.splice(1, 0, 'Reading ' + plural(a.count, 'file') + ' from “' + a.name + '”'));
-      }
-      for (const step of steps) { status.lastChild.textContent = step; await wait(750); }
-      status.remove(); speaker.classList.remove('is-working');
-    }
-
-    let n = 0;
-    for (const b of reply.blocks) {
-      const blk = el('div', 'blk ans' + (b.draft ? ' full' : '') + (live ? ' enter' : ''));
-      const txt = b.draft ? draftEl(b.draft) : el('div', 'txt' + (b.plain ? ' plain' : ''), b.html);
-      const notes = el('aside', 'notes');
-      (b.notes || []).forEach(key => notes.append(noteEl(key, ++n)));
-      if (notes.children.length) notes.setAttribute('aria-label', 'Sources for this paragraph');
-      if (b.draft) blk.append(txt); else blk.append(txt, notes);
-      turn.append(blk);
-      if (live) await wait(320);
-    }
-    if (!into) suggest(reply.next);
+    if (!live) paintAnswer(turn, t, false);
+    return turn;
   }
 
   /* Suggested next questions for the latest answer, kept right above the question box. */
@@ -385,40 +353,137 @@
     (list || []).forEach(x => { const b = el('button', 'chip'); b.type = 'button'; b.textContent = x; b.dataset.ask = x; box.append(b); });
   }
 
+  /* ---------- Talking to the server ---------- */
+  const csrf = ($('meta[name="csrf-token"]') || {}).content || '';
+  /* A reply that is not what was asked for means the session has ended: go back to the sign-in page. */
+  function signedOut(res) { return res.status === 401 || res.status === 419 || res.redirected; }
+  async function getJson(url) {
+    const res = await fetch(url, { credentials: 'same-origin', headers: { 'Accept': 'application/json' } });
+    if (signedOut(res)) { location.reload(); throw new Error('signed out'); }
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    return res.json();
+  }
+  async function sendJson(method, url, body) {
+    const res = await fetch(url, { method: method, credentials: 'same-origin', body: JSON.stringify(body),
+      headers: { 'Accept': 'application/json', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrf } });
+    if (signedOut(res)) { location.reload(); throw new Error('signed out'); }
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    return res.json();
+  }
+  /* Reads the pieces of an answer as the server sends them. */
+  async function readEvents(res, on) {
+    const reader = res.body.getReader(), dec = new TextDecoder();
+    let buf = '';
+    for (;;) {
+      const step = await reader.read();
+      if (step.done) break;
+      buf += dec.decode(step.value, { stream: true });
+      let at;
+      while ((at = buf.indexOf('\n\n')) >= 0) {
+        const part = buf.slice(0, at); buf = buf.slice(at + 2);
+        const ev = /^event: (.+)$/m.exec(part), data = /^data: (.+)$/m.exec(part);
+        if (ev && data) on(ev[1], JSON.parse(data[1]));
+      }
+    }
+  }
+  const turnOf = t => ({ id: t.id, text: t.text, used: [], answer: t.answer || '', error: t.error || null, cut: !!t.cut });
+  async function loadChats() {
+    try {
+      const rows = await getJson('/chats');
+      rows.forEach(r => chats.push({ id: r.id, title: r.title, at: new Date(r.at), turns: [], archive: [], loaded: false, questions: r.questions, archived: r.archived }));
+    } catch (err) {
+      $('#panel-list').innerHTML = '<p class="p-empty">Your chats could not be loaded. Check the connection, then reload the page.</p>';
+      return;
+    }
+    renderPanel();
+  }
+
   let busy = false;
   async function ask(text) {
     text = text.trim();
     if (!text || busy) return;
     busy = true;
-    const used = attachments.slice();
     if (!current) {
-      current = { id: ++seq, title: text.length > 70 ? text.slice(0, 67).trimEnd() + '…' : text, at: new Date(), turns: [], archive: [] };
+      current = { id: null, title: text.length > 70 ? text.slice(0, 69).trimEnd() + '…' : text, turns: [], archive: [], loaded: true, questions: 0 };
       thread.innerHTML = '';
     } else {
       chats.splice(chats.indexOf(current), 1);
-      current.at = new Date();
     }
-    chats.unshift(current);
-    titleInput.value = current.title;
-    const t = { text: text, used: used, key: pick(text) };
-    current.turns.push(t);
-    logEvent('Chat', 'Asked a question', current.title);
-    if (current.turns.length > ARCHIVE_AFTER) {
-      (current.archive = current.archive || []).push({ at: new Date(), turns: current.turns.splice(0, current.turns.length - 1) });
-      thread.innerHTML = ''; archiveBars(current);
-      logEvent('Chat', 'Archived the earlier part of a chat', current.title);
-    }
+    const chat = current;
+    chat.at = new Date();
+    chats.unshift(chat);
+    titleInput.value = chat.title;
+    const t = { text: text, used: [], answer: '', error: null, cut: false };
+    chat.turns.push(t);
+    chat.questions++;
+    logEvent('Chat', 'Asked a question', chat.title);
     syncChatFiles();
     show('chat');
     input.value = ''; sync(); clearAttached(); renderPanel();
-    await renderTurn(t, true);
-    busy = false;
+    suggest([]);
+
+    let turn = renderTurn(t, true);
+    const speaker = $('.who.ai', turn), status = el('div', 'status', '<i></i><span></span>');
+    status.lastChild.textContent = 'Reading the question';
+    speaker.classList.add('is-working');
+    turn.append(status);
+    turn.scrollIntoView({ behavior: calm ? 'auto' : 'smooth', block: 'start' });
+    const slow = setTimeout(() => { status.lastChild.textContent = 'Working out the answer. A hard question can take a minute or more.'; }, 4000);
+    let frame = 0, finished = false;
+    const paint = () => { frame = 0; if (current === chat) paintAnswer(turn, t, true); };
+
+    try {
+      const res = await fetch('/chats/ask', { method: 'POST', credentials: 'same-origin', body: JSON.stringify({ text: text, chat_id: chat.id }),
+        headers: { 'Accept': 'application/json, text/event-stream', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrf } });
+      if (res.status === 422) {
+        const bad = await res.json();
+        t.error = ((bad.errors || {}).text || [])[0] || 'The question could not be sent. Shorten it, then ask again.';
+        finished = true;
+      } else if (signedOut(res) || !(res.headers.get('content-type') || '').includes('text/event-stream')) {
+        if (res.ok || signedOut(res)) { location.reload(); return; }
+        t.error = 'The server could not take the question (error ' + res.status + '). Ask again in a moment.';
+        finished = true;
+      } else {
+        await readEvents(res, (event, data) => {
+          if (event === 'start') {
+            chat.id = data.chat.id; chat.title = data.chat.title;
+            if (data.archived) {
+              /* The chat had grown long: the earlier questions are now an archived part. */
+              chat.archive.push({ at: new Date(), turns: chat.turns.splice(0, chat.turns.length - 1) });
+              chat.archived = true;
+              logEvent('Chat', 'Archived the earlier part of a chat', chat.title);
+              if (current === chat) { thread.innerHTML = ''; archiveBars(chat); thread.append(turn); }
+            }
+            if (current === chat) titleInput.value = chat.title;
+            renderPanel();
+          } else if (event === 'text') {
+            if (!t.answer) { clearTimeout(slow); status.remove(); }
+            t.answer += data.text;
+            if (!frame) frame = requestAnimationFrame(paint);
+          } else if (event === 'done') {
+            t.id = data.id; t.answer = data.answer; t.error = data.error; t.cut = data.cut;
+            finished = true;
+          }
+        });
+      }
+      if (!finished) t.error = 'The connection was lost before the answer finished. Reload the page to see what was saved.';
+    } catch (err) {
+      t.error = 'The server could not be reached. Check the connection, then ask again.';
+    }
+
+    clearTimeout(slow); cancelAnimationFrame(frame);
+    status.remove(); speaker.classList.remove('is-working');
+    if (current === chat) {
+      if (!turn.isConnected) turn = renderTurn(t, true);
+      suggest(paintAnswer(turn, t, false).next);
+    }
+    busy = false; sync();
   }
 
   composer.addEventListener('submit', e => { e.preventDefault(); ask(input.value); });
   input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); ask(input.value); } });
   function sync() {
-    send.disabled = !input.value.trim();
+    send.disabled = busy || !input.value.trim();
     input.style.height = 'auto';
     input.style.height = Math.min(input.scrollHeight, 192) + 'px';
   }
@@ -427,7 +492,7 @@
   document.addEventListener('click', e => {
     const a = e.target.closest('[data-ask]'); if (a) { ask(a.dataset.ask); return; }
     const o = e.target.closest('[data-chat]');
-    if (o) { const c = chats.find(x => x.id === +o.dataset.chat); if (c) openChat(c); return; }
+    if (o) { const c = chats.find(x => x.id === +o.dataset.chat); if (c && c !== current) openChat(c); else if (c) show('chat'); return; }
     const d = e.target.closest('[data-d]'); if (d) { draftAction(d); return; }
     const r = e.target.closest('.ref');
     if (r) {
@@ -503,7 +568,8 @@
   }
   file.addEventListener('change', () => { attachFiles(file.files); file.value = ''; });
 
-  const canAttach = () => !views.home.hidden || !views.chat.hidden;
+  /* Files are not sent to Claude yet, so attaching is switched off until that part is built. */
+  const canAttach = () => false;
   const hasFiles = e => !!e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files');
   document.addEventListener('paste', e => {
     const data = e.clipboardData;
@@ -567,6 +633,7 @@
     $('button', menu).focus();
   }
   function closeMenu() { menu.hidden = true; attachBtn.setAttribute('aria-expanded', 'false'); }
+  attachBtn.hidden = true;
   attachBtn.addEventListener('click', e => { e.stopPropagation(); closeScope(); if (menu.hidden) openMenu('main'); else closeMenu(); });
   document.addEventListener('click', e => { if (!menu.hidden && !menu.contains(e.target)) closeMenu(); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !menu.hidden) { closeMenu(); attachBtn.focus(); } });
@@ -704,10 +771,9 @@
   });
   $('#case-cancel').addEventListener('click', () => caseDlg.close());
 
-  /* ---------- Chat history ---------- */
-  function renderHistory() {
-    const raw = $('#search-input').value.trim(), term = raw.toLowerCase();
-    const hits = chats.filter(c => !term || c.title.toLowerCase().includes(term) || allTurns(c).some(t => t.text.toLowerCase().includes(term)));
+  /* ---------- Chat history: titles are matched here at once, the questions inside are searched on the server ---------- */
+  let historyAsk = 0, historyTimer = 0;
+  function drawHistory(hits, raw) {
     const box = $('#history'), empty = $('#search-empty');
     box.innerHTML = '';
     ['Today', 'Yesterday', 'Previous 7 days', 'Earlier'].forEach(g => {
@@ -715,9 +781,7 @@
       if (!list.length) return;
       const sec = el('section', 'hist-group'); const h = el('h2'); h.textContent = g; const ul = el('ul', 'hist');
       list.forEach(c => {
-        const names = [];
-        allTurns(c).forEach(t => t.used.forEach(a => { if (a.type === 'folder' && !names.includes(a.name)) names.push(a.name); }));
-        const sub = plural(allTurns(c).length, 'question') + (names.length ? ', using ' + names.join(' and ') : '') + ((c.archive || []).length ? ', earlier part archived' : '');
+        const sub = plural(c.questions, 'question') + (c.archived ? ', earlier part archived' : '');
         const li = el('li'); const b = el('button'); b.type = 'button'; b.dataset.chat = c.id;
         b.innerHTML = '<span><span class="h-title">' + esc(c.title) + '</span><span class="h-sub">' + esc(sub) + '</span></span><span class="row-meta">' + fmtDate(c.at) + '</span>';
         li.append(b); ul.append(li);
@@ -729,16 +793,29 @@
       ? 'No past chat matches “' + raw + '”. Try a word from the question you asked.'
       : 'No chats yet. Ask a question on Home to start one.';
   }
+  function renderHistory() {
+    const raw = $('#search-input').value.trim(), term = raw.toLowerCase(), mine = ++historyAsk;
+    clearTimeout(historyTimer);
+    const byTitle = chats.filter(c => c.id && (!term || c.title.toLowerCase().includes(term)));
+    /* With no title match, wait for the server's answer before saying nothing was found. */
+    if (!term || byTitle.length) drawHistory(byTitle, raw);
+    if (!term) return;
+    historyTimer = setTimeout(async () => {
+      try {
+        const ids = (await getJson('/chats?q=' + encodeURIComponent(raw))).map(r => r.id);
+        if (mine === historyAsk) drawHistory(chats.filter(c => ids.includes(c.id)), raw);
+      } catch (err) { /* the title matches stay on screen */ }
+    }, 250);
+  }
   $('#search-input').addEventListener('input', renderHistory);
 
   /* ---------- Drafts: copy, download as a Word file, fold away ---------- */
-  function draftEl(key) {
-    const d = DRAFTS[key];
-    const box = el('div', 'draft'); box.dataset.draft = key;
+  function draftEl(d) {
+    const box = el('div', 'draft'); box.draft = d;
     box.innerHTML = '<div class="draft-head">' + svg(ICON.doc) + '<span class="draft-title">' + esc(d.title) + '</span>' +
       '<button type="button" data-d="copy">Copy</button><button type="button" data-d="download">Download</button>' +
       '<button type="button" class="d-toggle" data-d="toggle" aria-expanded="true" aria-label="Show or hide the draft">' + svg(ICON.chev) + '</button></div>' +
-      '<div class="draft-body legal" tabindex="0" role="group" aria-label="' + esc(d.title) + '">' + d.html + '</div>';
+      '<div class="draft-body legal" tabindex="0" role="group" aria-label="' + esc(d.title) + '">' + draftHtml(d.md) + '</div>';
     return box;
   }
   function flash(btn, text) {
@@ -748,7 +825,7 @@
     btn.timer = setTimeout(() => { btn.textContent = btn.dataset.label; }, 1600);
   }
   async function draftAction(btn) {
-    const box = btn.closest('.draft'), body = $('.draft-body', box), d = DRAFTS[box.dataset.draft];
+    const box = btn.closest('.draft'), body = $('.draft-body', box), d = box.draft;
     if (btn.dataset.d === 'toggle') {
       btn.setAttribute('aria-expanded', String(!box.classList.toggle('is-closed')));
     } else if (btn.dataset.d === 'copy') {
@@ -765,7 +842,7 @@
         '<head><meta charset="utf-8"><title>' + esc(d.title) + '</title><style>body{font-family:"Times New Roman",serif;font-size:12pt;line-height:1.5}p{margin:0 0 10pt}.c{text-align:center}</style></head>' +
         '<body>' + body.innerHTML + '</body></html>';
       const url = URL.createObjectURL(new Blob(['\ufeff', page], { type: 'application/msword' }));
-      const a = el('a'); a.href = url; a.download = d.file;
+      const a = el('a'); a.href = url; a.download = d.title.replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 120) + '.doc';
       document.body.append(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 2000);
       flash(btn, 'Downloaded');
@@ -1885,6 +1962,7 @@
   renderKb();
   show('home');
   $('#s-who').textContent = 'Signed in as ' + user + '.';
+  loadChats();
   armIdle();
   input.focus();
 })();

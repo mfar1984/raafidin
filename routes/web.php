@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Auth\LoginController;
+use App\Http\Controllers\ChatController;
 use Illuminate\Support\Facades\Route;
 
 Route::middleware('guest')->group(function () {
@@ -14,6 +15,11 @@ Route::middleware('auth')->group(function () {
 
     // Called now and then while the app is in use, so the session does not end under an active user.
     Route::get('/ping', fn () => response()->noContent());
+
+    Route::get('/chats', [ChatController::class, 'index']);
+    Route::post('/chats/ask', [ChatController::class, 'ask']);
+    Route::get('/chats/{chat}', [ChatController::class, 'show'])->whereNumber('chat');
+    Route::patch('/chats/{chat}', [ChatController::class, 'update'])->whereNumber('chat');
 
     Route::post('/logout', [LoginController::class, 'destroy'])->name('logout');
 });

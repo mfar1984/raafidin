@@ -711,8 +711,9 @@
         '<button type="button" class="btn tall" data-act="case-chat"' + (c.files.length ? '' : ' disabled') + '>Start a chat with this case</button>' +
         '<button type="button" class="btn tall" data-act="case-open">Open the case workflow</button></div>' +
         (c.files.length
-          ? '<table class="tbl"><thead><tr><th>File</th><th class="opt">Added</th><th class="opt">Size</th><th>Ready for chat</th></tr></thead><tbody>' +
-            c.files.map(f => '<tr><td>' + esc(f.name) + '</td><td class="tight opt">' + relDay(f.added) + '</td><td class="tight opt">' + esc(f.size) + '</td><td class="tight">' + state(f) + '</td></tr>').join('') +
+          ? '<table class="tbl"><thead><tr><th>File</th><th class="opt">Added</th><th class="opt">Size</th><th>Ready for chat</th><th class="acts">Action</th></tr></thead><tbody>' +
+            c.files.map((f, i) => '<tr><td>' + esc(f.name) + '</td><td class="tight opt">' + relDay(f.added) + '</td><td class="tight opt">' + esc(f.size) + '</td><td class="tight">' + state(f) + '</td>' +
+              '<td class="acts">' + iconBtn('act', 'file-del', 'bin', 'Delete ' + esc(f.name), i) + '</td></tr>').join('') +
             '</tbody></table>'
           : '<p class="empty">No files yet. Upload the documents for this case, several at a time if you like.</p>');
       return;
@@ -736,9 +737,10 @@
       '<p class="lede">Every case registered under Case has a folder here for its documents. In a chat, import the folder and the assistant reads it directly, with no second upload.</p>' +
       '<div class="kb-actions"><button type="button" class="btn-solid" data-act="upload">Upload files</button></div>' +
       (cases.length
-        ? '<table class="tbl"><thead><tr><th>Case</th><th class="opt">Case number</th><th>Files</th><th class="opt">Last updated</th></tr></thead><tbody>' +
+        ? '<table class="tbl"><thead><tr><th>Case</th><th class="opt">Case number</th><th>Files</th><th class="opt">Last updated</th><th class="acts">Action</th></tr></thead><tbody>' +
           cases.map(k => '<tr><td><button type="button" class="link" data-case="' + k.id + '">' + esc(k.name) + '</button><span class="row-sub">' + esc(k.client || 'Client not set') + '</span></td>' +
-            '<td class="tight opt">' + esc(k.number || 'Not set') + '</td><td class="tight">' + k.files.length + '</td><td class="tight opt">' + relDay(k.updated) + '</td></tr>').join('') +
+            '<td class="tight opt">' + esc(k.number || 'Not set') + '</td><td class="tight">' + k.files.length + '</td><td class="tight opt">' + relDay(k.updated) + '</td>' +
+            '<td class="acts">' + iconBtn('act', 'case-del', 'bin', 'Delete ' + esc(k.name), k.id) + '</td></tr>').join('') +
           '</tbody></table>'
         : '<p class="empty">No case folders yet. Register a case under Case, then add its documents here.</p>') +
       '<h2 class="section-title">Chat folders</h2>' +
@@ -780,6 +782,19 @@
     const act = e.target.closest('[data-act]'); if (!act) return;
     const a = act.dataset.act, c = cases.find(x => x.id === kbView.id);
     if (a === 'back') { kbView = { name: 'list' }; renderKb(); }
+    if (a === 'case-del') { deleteCase(cases.find(x => x.id === +act.dataset.id)); return; }
+    if (a === 'file-del' && c) {
+      const f = c.files[+act.dataset.id]; if (!f) return;
+      askConfirm('Delete “' + f.name + '”?', 'The file is removed from the folder of “' + c.name + '”. This cannot be undone.', () => {
+        const i = c.files.indexOf(f); if (i < 0) return;
+        c.files.splice(i, 1); c.updated = new Date();
+        attachments.forEach(x => { if (x.type === 'folder' && x.name === c.name) x.count = c.files.length; });
+        attachments = attachments.filter(x => !(x.type === 'folder' && x.name === c.name && !x.count)); renderAttached(); sync();
+        logEvent('Files', 'Deleted a file', c.name + ': ' + f.name);
+        if (!views.kb.hidden) renderKb();
+      });
+      return;
+    }
     if (a === 'case-open' && c) openCase(c.id);
     if (a === 'upload') { uploadTarget = null; kbFile.click(); }
     if (a === 'case-upload' && c) { uploadTarget = c.id; kbFile.click(); }
@@ -1535,7 +1550,9 @@
       if (kbView.name === 'case' && kbView.id === c.id) kbView = { name: 'list' };
       attachments = attachments.filter(a => !(a.type === 'folder' && a.name === c.name)); renderAttached(); sync();
       logEvent('Case', 'Deleted a case', c.name);
-      caseView = { name: 'list' }; renderCases();
+      if (caseView.name === 'case' && caseView.id === c.id) caseView = { name: 'list' };
+      renderCases();
+      if (!views.kb.hidden) renderKb();
     });
   }
 

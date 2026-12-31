@@ -6,6 +6,7 @@ use App\Files\FileReader;
 use App\Files\FileRefused;
 use App\Models\ActivityLog;
 use App\Models\ChatFile;
+use App\Models\LegalCase;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -19,6 +20,14 @@ class ChatFileController extends Controller
      * Takes one file for the next question: checks it, keeps it in private storage and gets it ready for Claude.
      */
     public function store(Request $request): JsonResponse
+    {
+        return response()->json(self::keep($request)->summary(), 201);
+    }
+
+    /**
+     * Checks the uploaded file, keeps it and gets it ready for Claude. With a case, it goes into that case's folder.
+     */
+    public static function keep(Request $request, ?LegalCase $case = null): ChatFile
     {
         $rules = config('assistant.files');
         $upload = $request->file('file');
@@ -40,7 +49,7 @@ class ChatFileController extends Controller
         }
 
         $user = $request->user();
-        $path = $upload->storeAs('chat-files/'.$user->id, Str::ulid().'.'.$ext, 'local');
+        $path = $upload->storeAs($case ? 'case-files/'.$case->id : 'chat-files/'.$user->id, Str::ulid().'.'.$ext, 'local');
 
         try {
             $ready = FileReader::prepare($path, $ext);
@@ -50,7 +59,7 @@ class ChatFileController extends Controller
             throw ValidationException::withMessages(['file' => '“'.$name.'” was not added: it '.$e->getMessage()]);
         }
 
-        $file = ChatFile::create([
+        return ChatFile::create([
             'user_id' => $user->id,
             'name' => $name,
             'kind' => $ready['kind'],
@@ -60,9 +69,8 @@ class ChatFileController extends Controller
             'sent_mime' => $ready['sent_mime'],
             'sent_size' => Storage::disk('local')->size($ready['sent_path']),
             'pages' => $ready['pages'],
+            'legal_case_id' => $case?->id,
         ]);
-
-        return response()->json($file->summary(), 201);
     }
 
     /**
@@ -86,7 +94,11 @@ class ChatFileController extends Controller
      */
     public function destroy(Request $request, ChatFile $file): JsonResponse
     {
-        $this->mine($request, $file);
+        abort_unless($file->legal_case_id || $file->user_id === $request->user()->id, 404);
+
+        if ($file->legal_case_id) {
+            return response()->json(['message' => 'This file is in a case folder. Delete it from the folder.'], 409);
+        }
 
         if ($file->messages()->exists()) {
             return response()->json(['message' => 'This file is part of a chat and stays with it.'], 409);
@@ -99,6 +111,15 @@ class ChatFileController extends Controller
 
     private function mine(Request $request, ChatFile $file): void
     {
-        abort_unless($file->user_id === $request->user()->id, 404);
+        // A file in a case folder belongs to the firm. Any other file belongs to the person who uploaded it,
+        // and to a person whose own chat used it while it was in a case folder.
+        $user = $request->user();
+
+        abort_unless(
+            $file->legal_case_id
+            || $file->user_id === $user->id
+            || $file->messages()->whereHas('chat', fn ($q) => $q->where('user_id', $user->id))->exists(),
+            404
+        );
     }
 }

@@ -87,11 +87,21 @@ class Chat extends Model
      */
     public function sentBytes(): int
     {
-        return (int) ChatFile::query()
+        return (int) $this->partFiles()->sum('sent_size');
+    }
+
+    /**
+     * The files of the current part, one entry for each time a question carries one.
+     *
+     * @return \Illuminate\Support\Collection<int, ChatFile>
+     */
+    public function partFiles(): \Illuminate\Support\Collection
+    {
+        return ChatFile::query()->select('chat_files.*')
             ->join('chat_file_chat_message as link', 'link.chat_file_id', '=', 'chat_files.id')
             ->join('chat_messages as m', 'm.id', '=', 'link.chat_message_id')
             ->where('m.chat_id', $this->id)->where('m.part', 0)
-            ->sum('chat_files.sent_size');
+            ->get()->toBase();
     }
 
     /**

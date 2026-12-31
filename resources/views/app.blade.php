@@ -151,7 +151,7 @@
   <!-- My knowledge base -->
   <section id="view-kb" aria-label="My knowledge base" hidden>
     <div class="page simple wide"><div id="kb-body"></div></div>
-    <input type="file" id="kb-file" multiple hidden accept=".pdf,.docx,.xlsx,.xls,.pptx,.ppt,.csv,.txt,.md,.png,.jpg,.jpeg">
+    <input type="file" id="kb-file" multiple hidden accept=".pdf,.docx,.xlsx,.pptx,.csv,.txt,.md,.png,.jpg,.jpeg">
 
     <dialog class="dialog" id="folder-dialog" aria-labelledby="folder-title">
       <form id="folder-form" autocomplete="off">
@@ -161,6 +161,7 @@
         <label for="folder-name">Case folder name</label>
         <input type="text" id="folder-name" required placeholder="For example, Unpaid invoices claim">
         <div class="existing" id="existing"></div>
+        <p class="form-error" id="folder-error" role="alert" hidden></p>
         <div class="dialog-actions">
           <button type="button" class="btn" id="folder-cancel">Cancel</button>
           <button type="submit" class="btn-solid">Save to folder</button>
@@ -172,7 +173,7 @@
   <!-- Case: the register of cases and the workflow of each -->
   <section id="view-case" aria-label="Cases" hidden>
     <div class="page simple wide full"><div id="case-body"></div></div>
-    <input type="file" id="flow-file" hidden accept=".pdf,.docx,.xlsx,.xls,.pptx,.ppt,.csv,.txt,.md,.png,.jpg,.jpeg">
+    <input type="file" id="flow-file" hidden accept=".pdf,.docx,.xlsx,.pptx,.csv,.txt,.md,.png,.jpg,.jpeg">
   </section>
 
   <!-- Settings -->
@@ -360,6 +361,7 @@ Mark every draft as a draft until a lawyer has checked it.</textarea><p class="h
       <input type="text" id="case-authority" placeholder="For example, Sessions Court, Kuala Lumpur">
       <label for="case-number">Case number <span class="opt-note">(optional)</span></label>
       <input type="text" id="case-number">
+      <p class="form-error" id="case-error" role="alert" hidden></p>
       <div class="dialog-actions">
         <button type="button" class="btn" id="case-cancel">Cancel</button>
         <button type="submit" class="btn-solid">Register case</button>
@@ -464,6 +466,7 @@ Mark every draft as a draft until a lawyer has checked it.</textarea><p class="h
   </dialog>
 
 </main>
+<p class="toast" id="toast" role="status" hidden></p>
 @endverbatim
 
 <script src="{{ asset('js/app.js') }}?v={{ filemtime(public_path('js/app.js')) }}"></script>

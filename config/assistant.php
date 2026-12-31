@@ -42,6 +42,8 @@ return [
     'files' => [
         'types' => ['pdf', 'docx', 'xlsx', 'pptx', 'csv', 'txt', 'md', 'png', 'jpg', 'jpeg'],
         'per_question' => 10,
+        // A case folder brought into a chat may carry more files than that, up to this many in one question.
+        'folder_files' => 150,
         'pdf_mb' => 30,
         'other_mb' => 10,
         // The most that one part of a chat may hold, counted as sent to Claude.

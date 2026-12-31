@@ -30,31 +30,35 @@
   const groupOf = d => { const n = daysAgo(d); return n <= 0 ? 'Today' : n === 1 ? 'Yesterday' : n <= 7 ? 'Previous 7 days' : 'Earlier'; };
   const sizeOf = b => b < 1048576 ? Math.max(1, Math.round(b / 1024)) + ' KB' : (b / 1048576).toFixed(1) + ' MB';
 
-  /* ---------- Sample data: cases, chat uploads and past chats ---------- */
-  const doc = (name, size, days) => ({ name: name, size: size, added: ago(days), ready: true });
+  /* ---------- The firm's cases and the person's chats, both kept on the server ---------- */
   let seq = 100;
-  const cases = [
-    { id: 1, name: 'Unpaid invoices claim', client: 'Contoh Maju Sdn Bhd', authority: 'Sessions Court, Kuala Lumpur', number: 'WA-B52NCC-123-03/2026', updated: ago(0), files: [
-      doc('Letter of demand, unpaid invoices.pdf', '184 KB', 0),
-      doc('Statement of account, January to June.xlsx', '42 KB', 0),
-      doc('Supply agreement 2023.pdf', '1.3 MB', 2) ] },
-    { id: 2, name: 'Jalan Ampang tenancy', client: 'Puan Aminah (sample client)', authority: '', number: '', updated: ago(1), files: [
-      doc('Tenancy agreement, Jalan Ampang.docx', '96 KB', 1),
-      doc('Inventory list.pdf', '210 KB', 1) ] },
-    { id: 3, name: 'Poor performance dismissal', client: 'Contoh Maju Sdn Bhd', authority: 'Industrial Court, Kuala Lumpur', number: '4/4-123/26', updated: ago(14), files: [
-      doc('Employee handbook 2024.pdf', '2.1 MB', 14) ] }
-  ];
+  const cases = [];
+  let casesState = 'loading';     /* loading, ready or failed */
+  let tplSaved = '', tplTimer = 0;
+  const caseFile = f => ({ id: f.id, name: f.name, size: sizeOf(f.size), added: new Date(f.added), ready: true, pages: f.pages || 0, kind: f.kind });
+  /* What the server keeps of a case. A bundle row points to its file by id, not by the object on this screen. */
+  const keepKey = (k, v) => k === 'src' ? undefined : v;
+  const casePayload = c => ({ name: c.name, client: c.client, authority: c.authority, number: c.number, flow: JSON.stringify(c.flow || null, keepKey), bundles: JSON.stringify(c.bundles || [], keepKey) });
+  const snapshot = c => JSON.stringify(casePayload(c));
+  /* A short message at the foot of the screen, for something that went wrong away from where the person is looking. */
+  let toastTimer = 0;
+  function toast(text, stay) {
+    const box = $('#toast');
+    clearTimeout(toastTimer);
+    box.textContent = text; box.hidden = !text;
+    if (text && !stay) toastTimer = setTimeout(() => { box.hidden = true; }, 9000);
+  }
   /* The person's chats, newest first. Titles come first; the questions of a chat are fetched when it is opened. */
   const chats = [];
   /* A long chat is split: its earlier part is archived, kept with the chat, and can be opened again. */
   const allTurns = c => (c.archive || []).reduce((list, part) => list.concat(part.turns), []).concat(c.turns);
   function chatFiles(c) {
     const out = [];
-    const take = (turns, part) => turns.forEach(t => t.used.forEach(a => {
+    const take = (turns, part) => turns.forEach(t => t.used.forEach(u => (u.type === 'folder' ? u.files || [] : [u]).forEach(a => {
       if (a.type !== 'upload') return;
       const had = out.find(x => x.a.id === a.id);
       if (had) had.part = part; else out.push({ a: a, part: part });
-    }));
+    })));
     (c.archive || []).forEach((part, i) => take(part.turns, 'Archived part ' + (i + 1)));
     take(c.turns, 'Current part');
     return out;
@@ -348,12 +352,18 @@
   }
 
   /* Draws one question and its answer, and returns the element. */
+  function paintUsed(turn, t) {
+    const old = $('.q-attached', turn); if (old) old.remove();
+    if (!t.used.length) return;
+    const r = el('div', 'q-attached'); t.used.forEach(a => r.append(chipEl(a)));
+    $('.question', turn).after(r);
+  }
   function renderTurn(t, live, into) {
     const turn = el('article', 'turn' + (live ? ' enter' : ''));
     const q = el('div', 'blk'); const qin = el('div'); const h = el('h2', 'question'); h.textContent = t.text; qin.append(who('you'), h);
-    if (t.used.length) { const r = el('div', 'q-attached'); t.used.forEach(a => r.append(chipEl(a))); qin.append(r); }
     q.append(qin);
     turn.append(q, who('ai'));
+    paintUsed(turn, t);
     (into || thread).append(turn);
     if (!live) paintAnswer(turn, t, false);
     return turn;
@@ -399,7 +409,17 @@
     }
   }
   const fileOf = f => ({ type: 'upload', id: f.id, name: f.name, size: sizeOf(f.size), added: new Date(f.added), thumb: f.kind === 'image' ? '/chats/files/' + f.id : '', kept: true });
-  const turnOf = t => ({ id: t.id, text: t.text, used: (t.files || []).map(fileOf), answer: t.answer || '', error: t.error || null, cut: !!t.cut });
+  /* Files that came with a case folder are shown as one chip for the folder. */
+  function usedOf(files) {
+    const used = [], folders = {};
+    (files || []).forEach(f => {
+      if (!f.folder) { used.push(fileOf(f)); return; }
+      if (!folders[f.folder]) used.push(folders[f.folder] = { type: 'folder', name: f.folder, count: 0, files: [] });
+      folders[f.folder].files.push(fileOf(f)); folders[f.folder].count++;
+    });
+    return used;
+  }
+  const turnOf = t => ({ id: t.id, text: t.text, used: usedOf(t.files), answer: t.answer || '', error: t.error || null, cut: !!t.cut });
   async function loadChats() {
     try {
       const rows = await getJson('/chats');
@@ -416,7 +436,7 @@
     text = text.trim();
     if (!text || busy || attachments.some(a => a.busy)) return;
     busy = true;
-    const used = attachments.filter(a => a.id);
+    const sent = attachments.slice(), used = sent.filter(a => a.id), folders = sent.filter(a => a.type === 'folder' && a.caseId);
     const fresh = !current;
     if (!current) {
       current = { id: null, title: text.length > 70 ? text.slice(0, 69).trimEnd() + '…' : text, turns: [], archive: [], loaded: true, questions: 0, files: 0 };
@@ -428,7 +448,7 @@
     chat.at = new Date();
     chats.unshift(chat);
     titleInput.value = chat.title;
-    const t = { text: text, used: used.map(a => Object.assign({}, a, { kept: true })), answer: '', error: null, cut: false };
+    const t = { text: text, used: used.concat(folders).map(a => Object.assign({}, a, { kept: true })), answer: '', error: null, cut: false };
     chat.turns.push(t);
     chat.questions++;
     logEvent('Chat', 'Asked a question', chat.title);
@@ -448,12 +468,12 @@
     const paint = () => { frame = 0; if (current === chat) paintAnswer(turn, t, true); };
 
     try {
-      const res = await fetch('/chats/ask', { method: 'POST', credentials: 'same-origin', body: JSON.stringify({ text: text, chat_id: chat.id, file_ids: used.map(a => a.id) }),
+      const res = await fetch('/chats/ask', { method: 'POST', credentials: 'same-origin', body: JSON.stringify({ text: text, chat_id: chat.id, file_ids: used.map(a => a.id), case_ids: folders.map(a => a.caseId) }),
         headers: { 'Accept': 'application/json, text/event-stream', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrf } });
       if (res.status === 422) {
         const bad = await res.json();
         const errs = bad.errors || {};
-        sentBack = (errs.text || errs.file_ids || [])[0] || 'The question could not be sent. Shorten it, then ask again.';
+        sentBack = (errs.text || errs.file_ids || errs.case_ids || [])[0] || 'The question could not be sent. Shorten it, then ask again.';
         finished = true;
       } else if (signedOut(res) || !(res.headers.get('content-type') || '').includes('text/event-stream')) {
         if (res.ok || signedOut(res)) { location.reload(); return; }
@@ -479,6 +499,7 @@
             if (!frame) frame = requestAnimationFrame(paint);
           } else if (event === 'done') {
             t.id = data.id; t.answer = data.answer; t.error = data.error; t.cut = data.cut; chat.long = data.long;
+            if (data.files) t.used = usedOf(data.files);
             finished = true;
           }
         });
@@ -496,13 +517,13 @@
       chat.turns.pop(); chat.questions--; turn.remove();
       if (fresh) { chats.splice(chats.indexOf(chat), 1); if (current === chat) { current = null; show('home'); } }
       renderPanel();
-      attachments = used; renderAttached(); setNote([sentBack]);
+      attachments = sent; renderAttached(); setNote([sentBack]);
       input.value = text; sync(); input.focus();
       return;
     }
-    chat.files += used.length;
+    chat.files = (chat.files || 0) + t.used.reduce((n, a) => n + (a.type === 'folder' ? a.count : 1), 0);
     if (current === chat) {
-      if (!turn.isConnected) turn = renderTurn(t, true);
+      if (!turn.isConnected) turn = renderTurn(t, true); else paintUsed(turn, t);
       suggest(paintAnswer(turn, t, false).next);
       longNote(chat);
       syncChatFiles();
@@ -681,7 +702,8 @@
   function openMenu() {
     menu.innerHTML = '';
     menu.append(menuItem(ICON.upload, 'Upload files', '', () => { closeMenu(); file.click(); }));
-    menu.append(el('p', 'menu-foot', 'PDF, Word, Excel, PowerPoint, CSV, text, PNG or JPG. Up to ' + MAX_FILES + ' files a question. ' + LIMITS + ' You can also paste a picture or drop files onto the box.'));
+    menu.append(menuItem(ICON.folder, 'Import case folder', '', () => { closeMenu(); openPicker(); }));
+    menu.append(el('p', 'menu-foot', 'PDF, Word, Excel, PowerPoint, CSV, text, PNG or JPG. Up to ' + MAX_FILES + ' files a question. ' + LIMITS + ' You can also paste a picture or drop files onto the box. A case folder brings every document in it.'));
     menu.hidden = false; attachBtn.setAttribute('aria-expanded', 'true');
     $('button', menu).focus();
   }
@@ -694,11 +716,15 @@
   const kbBody = $('#kb-body'), kbFile = $('#kb-file');
   let kbView = { name: 'list' };
   let uploadTarget = null;
-  const state = f => f.ready ? '<span class="state"><i></i>Ready</span>' : '<span class="state reading"><i></i>Reading</span>';
+  let kbNotes = [];       /* what went wrong with the last upload, shown in the case folder */
+  const state = f => f.ready ? '<span class="state"><i></i>Ready</span>' : '<span class="state reading"><i></i>Uploading</span>';
+  const FOLDER_KINDS = 'A case folder takes PDF, Word (.docx), Excel (.xlsx), PowerPoint (.pptx), CSV, TXT, MD, PNG and JPG files. Save other files in one of these forms first.';
+  const notReady = () => casesState === 'ready' ? '' : '<p class="empty">' + (casesState === 'failed' ? 'The cases could not be loaded. Check the connection, then reload the page.' : 'Loading the cases…') + '</p>';
 
   function renderKb() {
     const c = kbView.name === 'case' ? cases.find(x => x.id === kbView.id) : null;
     if (c) {
+      const ready = c.files.filter(f => f.id).length;
       kbBody.innerHTML =
         '<nav class="crumbs" aria-label="Breadcrumb"><button type="button" class="link" data-act="back">My knowledge base</button><span aria-hidden="true">/</span><span>' + esc(c.name) + '</span></nav>' +
         '<h1 class="view-title">' + esc(c.name) + '</h1>' +
@@ -708,12 +734,14 @@
           '<div><dt>Court or authority</dt><dd>' + esc(c.authority || 'Not set') + '</dd></div>' +
         '</dl>' +
         '<div class="kb-actions"><button type="button" class="btn-solid" data-act="case-upload">Upload files</button>' +
-        '<button type="button" class="btn tall" data-act="case-chat"' + (c.files.length ? '' : ' disabled') + '>Start a chat with this case</button>' +
+        '<button type="button" class="btn tall" data-act="case-chat"' + (ready ? '' : ' disabled') + '>Start a chat with this case</button>' +
         '<button type="button" class="btn tall" data-act="case-open">Open the case workflow</button></div>' +
+        (kbNotes.length ? '<div class="turn-note is-error" role="alert">' + kbNotes.map(n => '<p>' + esc(n) + '</p>').join('') + '</div>' : '') +
         (c.files.length
           ? '<table class="tbl"><thead><tr><th>File</th><th class="opt">Added</th><th class="opt">Size</th><th>Ready for chat</th><th class="acts">Action</th></tr></thead><tbody>' +
-            c.files.map((f, i) => '<tr><td>' + esc(f.name) + '</td><td class="tight opt">' + relDay(f.added) + '</td><td class="tight opt">' + esc(f.size) + '</td><td class="tight">' + state(f) + '</td>' +
-              '<td class="acts">' + iconBtn('act', 'file-del', 'bin', 'Delete ' + esc(f.name), i) + '</td></tr>').join('') +
+            c.files.map(f => '<tr><td>' + (f.id ? '<a class="file-link" href="/chats/files/' + f.id + '" target="_blank" rel="noopener">' + esc(f.name) + '</a>' : esc(f.name)) + '</td>' +
+              '<td class="tight opt">' + relDay(f.added) + '</td><td class="tight opt">' + esc(f.size) + '</td><td class="tight">' + state(f) + '</td>' +
+              '<td class="acts">' + iconBtn('act', 'file-del', 'bin', 'Delete ' + esc(f.name), f.id || 0, !f.id) + '</td></tr>').join('') +
             '</tbody></table>'
           : '<p class="empty">No files yet. Upload the documents for this case, several at a time if you like.</p>');
       return;
@@ -735,14 +763,14 @@
     kbBody.innerHTML =
       '<h1 class="view-title">My knowledge base</h1>' +
       '<p class="lede">Every case registered under Case has a folder here for its documents. In a chat, import the folder and the assistant reads it directly, with no second upload.</p>' +
-      '<div class="kb-actions"><button type="button" class="btn-solid" data-act="upload">Upload files</button></div>' +
-      (cases.length
+      '<div class="kb-actions"><button type="button" class="btn-solid" data-act="upload"' + (casesState === 'ready' ? '' : ' disabled') + '>Upload files</button></div>' +
+      (notReady() || (cases.length
         ? '<table class="tbl"><thead><tr><th>Case</th><th class="opt">Case number</th><th>Files</th><th class="opt">Last updated</th><th class="acts">Action</th></tr></thead><tbody>' +
           cases.map(k => '<tr><td><button type="button" class="link" data-case="' + k.id + '">' + esc(k.name) + '</button><span class="row-sub">' + esc(k.client || 'Client not set') + '</span></td>' +
             '<td class="tight opt">' + esc(k.number || 'Not set') + '</td><td class="tight">' + k.files.length + '</td><td class="tight opt">' + relDay(k.updated) + '</td>' +
             '<td class="acts">' + iconBtn('act', 'case-del', 'bin', 'Delete ' + esc(k.name), k.id) + '</td></tr>').join('') +
           '</tbody></table>'
-        : '<p class="empty">No case folders yet. Register a case under Case, then add its documents here.</p>') +
+        : '<p class="empty">No case folders yet. Register a case under Case, then add its documents here.</p>')) +
       '<h2 class="section-title">Chat folders</h2>' +
       '<p class="kb-hint">Every image and file pasted or uploaded in a chat is kept in that chat’s folder. Open the chat to use them again.</p>' +
       (withFiles.length
@@ -753,13 +781,47 @@
         : '<p class="empty">Nothing yet. Paste an image or drop a file into a chat, and its folder appears here.</p>');
   }
 
-  /* New files show as Reading for a moment, then Ready. */
-  function addFiles(c, items) {
+  /* Sends files to a case folder, one after another. Each shows as Uploading until the server has checked and kept it.
+     Gives back the files that were kept. */
+  function uploadToCase(c, list) {
+    const wrong = [], big = [], good = [];
+    Array.from(list).forEach(f => {
+      const ext = (f.name.includes('.') ? f.name.split('.').pop() : '').toLowerCase();
+      if (!TYPES.includes(ext)) wrong.push(f.name);
+      else if (f.size > (ext === 'pdf' ? PDF_MB : OTHER_MB) * MB) big.push(f.name);
+      else good.push(f);
+    });
+    const quote = names => names.map(n => '“' + n + '”').join(', ');
+    kbNotes = [];
+    if (wrong.length) kbNotes.push('Not added: ' + quote(wrong) + '. ' + FOLDER_KINDS);
+    if (big.length) kbNotes.push('Not added: ' + quote(big) + '. ' + LIMITS);
+    const items = good.map(f => ({ name: f.name, size: sizeOf(f.size), added: new Date(), ready: false, raw: f }));
     c.files = items.concat(c.files); c.updated = new Date();
-    logEvent('Files', 'Uploaded ' + plural(items.length, 'file'), c.name);
-    cases.splice(cases.indexOf(c), 1); cases.unshift(c);
-    kbView = { name: 'case', id: c.id }; renderKb();
-    setTimeout(() => { items.forEach(i => { i.ready = true; }); if (!views.kb.hidden) renderKb(); }, calm ? 0 : 1800);
+    if (cases.includes(c)) { cases.splice(cases.indexOf(c), 1); cases.unshift(c); }
+    if (!views.kb.hidden) renderKb();
+    return items.reduce((before, item) => before.then(() => sendCaseFile(c, item)), Promise.resolve()).then(() => items.filter(i => i.id));
+  }
+  async function sendCaseFile(c, item) {
+    const body = new FormData(); body.append('file', item.raw, item.name); delete item.raw;
+    let problem = '';
+    try {
+      const res = await fetch('/cases/' + c.id + '/files', { method: 'POST', credentials: 'same-origin', body: body, headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf } });
+      if (signedOut(res)) { location.reload(); return; }
+      if (res.status === 201) Object.assign(item, caseFile(await res.json()));
+      else if (res.status === 422) problem = (((await res.json()).errors || {}).file || [])[0] || '“' + item.name + '” was not added.';
+      else if (res.status === 413) problem = '“' + item.name + '” was not added. It is larger than the server accepts.';
+      else problem = '“' + item.name + '” was not added: the server had a problem (error ' + res.status + '). Try again.';
+    } catch (err) {
+      problem = '“' + item.name + '” was not added: the server could not be reached. Check the connection, then try again.';
+    }
+    if (problem) { const i = c.files.indexOf(item); if (i > -1) c.files.splice(i, 1); kbNotes.push(problem); }
+    else logEvent('Files', 'Uploaded a file', c.name + ': ' + item.name);
+    if (!views.kb.hidden) renderKb();
+  }
+  function addFiles(c, files) {
+    kbView = { name: 'case', id: c.id };
+    uploadToCase(c, files);
+    if (!views.kb.hidden) renderKb();
   }
 
   const caseDlg = $('#case-dialog'), caseForm = $('#case-form');
@@ -768,7 +830,7 @@
 
   kbBody.addEventListener('click', e => {
     const open = e.target.closest('[data-case]');
-    if (open) { kbView = { name: 'case', id: +open.dataset.case }; renderKb(); window.scrollTo(0, 0); return; }
+    if (open) { kbNotes = []; kbView = { name: 'case', id: +open.dataset.case }; renderKb(); window.scrollTo(0, 0); return; }
     const folder = e.target.closest('[data-chatfolder]');
     if (folder) {
       const id = +folder.dataset.chatfolder, c = chats.find(x => x.id === id);
@@ -781,15 +843,17 @@
     }
     const act = e.target.closest('[data-act]'); if (!act) return;
     const a = act.dataset.act, c = cases.find(x => x.id === kbView.id);
-    if (a === 'back') { kbView = { name: 'list' }; renderKb(); }
+    if (a === 'back') { kbNotes = []; kbView = { name: 'list' }; renderKb(); }
     if (a === 'case-del') { deleteCase(cases.find(x => x.id === +act.dataset.id)); return; }
     if (a === 'file-del' && c) {
-      const f = c.files[+act.dataset.id]; if (!f) return;
-      askConfirm('Delete “' + f.name + '”?', 'The file is removed from the folder of “' + c.name + '”. This cannot be undone.', () => {
-        const i = c.files.indexOf(f); if (i < 0) return;
-        c.files.splice(i, 1); c.updated = new Date();
-        attachments.forEach(x => { if (x.type === 'folder' && x.name === c.name) x.count = c.files.length; });
-        attachments = attachments.filter(x => !(x.type === 'folder' && x.name === c.name && !x.count)); renderAttached(); sync();
+      const f = c.files.find(x => x.id === +act.dataset.id); if (!f) return;
+      askConfirm('Delete “' + f.name + '”?', 'The file is removed from the folder of “' + c.name + '”. A chat that already used it keeps its copy. This cannot be undone.', async () => {
+        try { await sendJson('DELETE', '/cases/' + c.id + '/files/' + f.id, {}); }
+        catch (err) { toast('“' + f.name + '” could not be deleted. Check the connection, then try again.'); return; }
+        const i = c.files.indexOf(f); if (i > -1) c.files.splice(i, 1);
+        c.updated = new Date();
+        attachments.forEach(x => { if (x.type === 'folder' && x.caseId === c.id) x.count = c.files.length; });
+        attachments = attachments.filter(x => !(x.type === 'folder' && x.caseId === c.id && !x.count)); renderAttached(); sync();
         logEvent('Files', 'Deleted a file', c.name + ': ' + f.name);
         if (!views.kb.hidden) renderKb();
       });
@@ -798,49 +862,62 @@
     if (a === 'case-open' && c) openCase(c.id);
     if (a === 'upload') { uploadTarget = null; kbFile.click(); }
     if (a === 'case-upload' && c) { uploadTarget = c.id; kbFile.click(); }
-    if (a === 'case-chat' && c) { newChat(); addAttachment({ type: 'folder', name: c.name, count: c.files.length }); }
+    if (a === 'case-chat' && c) { newChat(); addAttachment({ type: 'folder', caseId: c.id, name: c.name, count: c.files.filter(f => f.id).length }); }
   });
 
   kbFile.addEventListener('change', () => {
-    const items = Array.from(kbFile.files).map(f => ({ name: f.name, size: sizeOf(f.size), added: new Date(), ready: false }));
+    const files = Array.from(kbFile.files);
     kbFile.value = '';
-    if (!items.length) return;
+    if (!files.length) return;
     const target = cases.find(x => x.id === uploadTarget);
-    if (target) { addFiles(target, items); return; }
+    if (target) { addFiles(target, files); return; }
     /* Uploaded from the main list: ask which case folder the files belong to. */
-    pending = items;
-    $('#folder-title').textContent = 'Save ' + plural(items.length, 'file') + ' to a case folder';
+    pending = files;
+    $('#folder-title').textContent = 'Save ' + plural(files.length, 'file') + ' to a case folder';
     const list = $('#picked'); list.innerHTML = '';
-    items.forEach(i => { const li = el('li'); const n = el('span'); n.textContent = i.name; const m = el('span', 'row-meta'); m.textContent = i.size; li.append(n, m); list.append(li); });
+    files.forEach(i => { const li = el('li'); const n = el('span'); n.textContent = i.name; const m = el('span', 'row-meta'); m.textContent = sizeOf(i.size); li.append(n, m); list.append(li); });
     const ex = $('#existing'); ex.innerHTML = '';
     if (cases.length) {
       ex.append('Or add to an existing case:');
       cases.forEach(k => { const b = el('button', 'chip'); b.type = 'button'; b.textContent = k.name; b.addEventListener('click', () => { fname.value = k.name; fname.focus(); }); ex.append(b); });
     }
     fname.value = '';
+    $('#folder-error').hidden = true;
     dlg.showModal(); fname.focus();
   });
 
-  $('#folder-form').addEventListener('submit', e => {
+  $('#folder-form').addEventListener('submit', async e => {
     e.preventDefault();
-    const name = fname.value.trim();
+    const name = fname.value.trim(), err = $('#folder-error'), go = $('button[type="submit"]', e.currentTarget);
     if (!name) { fname.focus(); return; }
     let c = cases.find(x => x.name.toLowerCase() === name.toLowerCase());
-    if (!c) { c = { id: ++seq, name: name, client: '', authority: '', number: '', updated: new Date(), files: [] }; cases.unshift(c); }
-    const items = pending; pending = [];
+    if (!c) {
+      /* A new name registers a new case, with no client or workflow yet. */
+      go.disabled = true; err.hidden = true;
+      try { c = reviveCase(await sendJson('POST', '/cases', { name: name })); cases.unshift(c); }
+      catch (x) { err.textContent = 'The case folder could not be made. Check the connection, then try again.'; err.hidden = false; go.disabled = false; return; }
+      go.disabled = false;
+      logEvent('Case', 'Registered a case', c.name);
+    }
+    const files = pending; pending = [];
     dlg.close();
-    addFiles(c, items);
+    addFiles(c, files);
   });
   $('#folder-cancel').addEventListener('click', () => { pending = []; dlg.close(); });
 
-  caseForm.addEventListener('submit', e => {
+  caseForm.addEventListener('submit', async e => {
     e.preventDefault();
-    const v = id => $('#' + id).value.trim();
+    const v = id => $('#' + id).value.trim(), err = $('#case-error'), go = $('button[type="submit"]', caseForm);
     if (!v('case-client') || !v('case-name')) return;
-    const c = { id: ++seq, name: v('case-name'), client: v('case-client'), authority: v('case-authority'), number: v('case-number'), updated: new Date(), files: [] };
-    cases.unshift(c);
+    const c = { name: v('case-name'), client: v('case-client'), authority: v('case-authority'), number: v('case-number'), updated: new Date(), files: [], bundles: [] };
     const t = templates.find(x => x.id === +$('#case-tpl').value);
     if (t) startFlow(c, t);
+    go.disabled = true; err.hidden = true;
+    try { c.id = (await sendJson('POST', '/cases', casePayload(c))).id; }
+    catch (x) { err.textContent = 'The case could not be saved. Check the connection, then try again.'; err.hidden = false; go.disabled = false; return; }
+    go.disabled = false;
+    c.saved = snapshot(c);
+    cases.unshift(c);
     logEvent('Case', 'Registered a case', c.name + (t ? ', workflow ' + t.name : ''));
     caseDlg.close();
     openCase(c.id);
@@ -939,12 +1016,12 @@
     pickBody.innerHTML = cases.length
       ? '<table class="tbl"><thead><tr><th aria-label="Select"></th><th>Case</th><th class="opt">Case number</th><th>Files</th><th class="opt">Last updated</th></tr></thead><tbody>' +
         cases.map(k => {
-          const on = attachments.some(a => a.type === 'folder' && a.name === k.name);
+          const on = attachments.some(a => a.type === 'folder' && a.caseId === k.id);
           return '<tr><td><input type="checkbox" id="pk-' + k.id + '" value="' + k.id + '"' + (k.files.length ? '' : ' disabled') + (on ? ' checked' : '') + '></td>' +
             '<td><label for="pk-' + k.id + '">' + esc(k.name) + '</label><span class="row-sub">' + esc(k.client || 'Client not set') + '</span></td>' +
             '<td class="tight opt">' + esc(k.number || 'Not set') + '</td><td class="tight">' + (k.files.length || 'No files yet') + '</td><td class="tight opt">' + relDay(k.updated) + '</td></tr>';
         }).join('') + '</tbody></table>'
-      : '<p class="empty">No cases yet. Register a case in My knowledge base first.</p>';
+      : '<p class="empty">' + (casesState === 'ready' ? 'No cases yet. Register a case under Case first, then add its documents in My knowledge base.' : casesState === 'failed' ? 'The cases could not be loaded. Check the connection, then reload the page.' : 'Loading the cases…') + '</p>';
     pickSync();
     pickDlg.showModal();
   }
@@ -955,8 +1032,8 @@
     e.preventDefault();
     const ids = $$('input:checked', pickBody).map(i => +i.value);
     attachments = attachments.filter(a => a.type !== 'folder');
-    cases.filter(k => ids.includes(k.id)).forEach(k => attachments.push({ type: 'folder', name: k.name, count: k.files.length }));
-    renderAttached();
+    cases.filter(k => ids.includes(k.id)).forEach(k => attachments.push({ type: 'folder', caseId: k.id, name: k.name, count: k.files.filter(f => f.id).length }));
+    renderAttached(); sync();
     pickDlg.close();
     input.focus();
   });
@@ -1270,6 +1347,7 @@
   const tplBody = $('#tpl-body');
   let tplView = { name: 'list' };
   function renderTemplates() {
+    queueTplSave();
     const t = tplView.name === 'one' ? templates.find(x => x.id === tplView.id) : null;
     if (!t) {
       tplView = { name: 'list' };
@@ -1301,6 +1379,7 @@
     renderSteps(t);
   }
   function renderSteps(t) {
+    queueTplSave();
     const last = t.steps.length - 1;
     $('#tpl-steps').innerHTML =
       '<div class="card-head sub"><h3>Steps (' + t.steps.length + ')</h3><button type="button" class="btn-solid" data-t="add-step">Add step</button></div>' +
@@ -1435,6 +1514,7 @@
     if (!name.value.trim()) { status.textContent = 'Not saved. Fix the marked field first.'; name.focus(); return; }
     Object.assign(t, { name: name.value.trim(), section: $('#t-section').value, side: $('#t-side').value, role: $('#t-role').value.trim(), desc: $('#t-desc').value.trim(), active: $('#t-active').checked });
     logEvent('Settings', 'Changed a workflow template', t.name);
+    queueTplSave();
     $('.card-head h2', tplBody).textContent = t.name;
     status.textContent = 'Saved';
   });
@@ -1460,6 +1540,7 @@
   function applyWorkdays() {
     config.weekend = $('#s-weekend').value === 'fri' ? [5, 6] : [6, 0];
     config.holidays = holDraft.slice();
+    saveSetting('workdays', { weekend: $('#s-weekend').value, holidays: config.holidays });
   }
   renderHolidays();
 
@@ -1496,38 +1577,108 @@
   /* Bundles of documents: built from the case folder, checked by a lawyer, then generated. */
   const BUNDLES = { idb: 'Ikatan Dokumen Bersama', pliding: 'Ikatan Pliding', own: 'Ikatan Dokumen', autoriti: 'Ikatan Autoriti' };
   let bundleSeq = 0, rowSeq = 0;
-  const samplePages = name => { let h = 0; for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) % 997; return 1 + h % 14; };
   const tidyName = n => n.replace(/\.[a-z0-9]+$/i, '').replace(/[_-]+/g, ' ').trim();
   const bundleTitle = b => BUNDLES[b.type] + (b.vol.trim() ? ' (' + b.vol.trim() + ')' : '');
   function newBundle(c) {
     const resp = c.flow && c.flow.side === 'respondent';
-    return { id: ++bundleSeq, type: 'idb', vol: 'Jilid 1', court: c.authority || '', number: c.number || '', p1: resp ? '' : c.client, p2: resp ? c.client : '', start: 1, rows: [], generated: null, saved: '' };
+    return { id: ++bundleSeq, type: 'idb', vol: 'Jilid 1', court: c.authority || '', number: c.number || '', p1: resp ? '' : c.client, p2: resp ? c.client : '', start: 1, rows: [], generated: null };
   }
-  /* Reading a document is simulated here: the AI's suggestions arrive a moment later and still need checking. */
+  /* A row starts with what is known about its file: a description from the name, the date it was added, and the page count
+     where the PDF states it. A lawyer corrects and ticks each row. */
   function addRows(b, files) {
-    const rows = files.map(f => ({ id: ++rowSeq, file: f.name, desc: '', date: '', part: '', pages: 0, checked: false, reading: true, src: f }));
-    b.rows = b.rows.concat(rows); b.generated = null;
-    const fill = () => { rows.forEach(r => { r.reading = false; r.desc = tidyName(r.file); r.date = iso(r.src.added); r.pages = r.src.pages || samplePages(r.file); }); groupParts(b); if (curBundle() === b) renderCases(); };
-    if (calm) fill(); else setTimeout(fill, 1400);
+    b.rows = b.rows.concat(files.map(f => ({ id: ++rowSeq, fileId: f.id, file: f.name, desc: tidyName(f.name), date: iso(f.added), part: '', pages: f.pages || 1, checked: false })));
+    b.generated = null; groupParts(b);
   }
   const partRank = r => r.part ? 'ABC'.indexOf(r.part) : 3;
   function groupParts(b) { if (b.type === 'idb') b.rows.sort((x, y) => partRank(x) - partRank(y)); }
   function pageRanges(b) {
     let p = Math.max(1, parseInt(b.start, 10) || 1);
-    return b.rows.map(r => { if (r.reading) return null; const n = Math.max(1, parseInt(r.pages, 10) || 1), a = p; p += n; return [a, p - 1]; });
+    return b.rows.map(r => { const n = Math.max(1, parseInt(r.pages, 10) || 1), a = p; p += n; return [a, p - 1]; });
   }
 
-  /* Sample progress for the cases that come with the preview. */
-  (function seedFlows() {
-    const mark = (c, days) => days.forEach((n, i) => { c.flow.steps[i].done = ago(n); });
-    startFlow(cases[0], templates[1], ago(24)); mark(cases[0], [23, 21, 20, 20, 18, 6]);
-    cases[0].flow.steps[2].file = 'Surat pelantikan.pdf'; cases[0].flow.steps[4].file = 'Writ dan Pernyataan Tuntutan.pdf'; cases[0].flow.steps[5].file = 'Memorandum Kehadiran.pdf';
-    startFlow(cases[1], templates[0], ago(32)); mark(cases[1], [31, 28, 27, 27, 24, 17]);
-    cases[1].flow.steps[2].file = 'Surat pelantikan.pdf'; cases[1].flow.steps[4].file = 'Hasil carian SSM.pdf'; cases[1].flow.steps[5].file = 'Surat tuntutan dan bukti pos.pdf';
-    const b = newBundle(cases[0]);
-    b.rows = cases[0].files.map(f => ({ id: ++rowSeq, file: f.name, desc: tidyName(f.name), date: iso(f.added), part: '', pages: f.pages || samplePages(f.name), checked: false, reading: false, src: f }));
-    cases[0].bundles = [b];
-  })();
+  /* ---------- Cases on the server ----------
+     The server keeps each case with its workflow and bundles, as this screen builds them. A change is saved a moment after it is made. */
+  function reviveCase(k) {
+    const c = { id: k.id, name: k.name, client: k.client || '', authority: k.authority || '', number: k.number || '', updated: new Date(k.updated),
+      files: (k.files || []).map(caseFile), flow: k.flow || null, bundles: k.bundles || [] };
+    const f = c.flow;
+    if (f) {
+      f.started = new Date(f.started); f.added = f.added || []; f.steps = f.steps || [];
+      if (f.judgment) f.judgment.date = new Date(f.judgment.date);
+      f.steps.forEach(st => { st.t0 = new Date(st.t0); st.done = st.done ? new Date(st.done) : null; st.outcomes = st.outcomes || []; stepSeq = Math.max(stepSeq, st.id); });
+    }
+    c.bundles.forEach(b => {
+      b.generated = b.generated ? new Date(b.generated) : null; b.rows = b.rows || [];
+      bundleSeq = Math.max(bundleSeq, b.id);
+      b.rows.forEach(r => { rowSeq = Math.max(rowSeq, r.id); });
+    });
+    c.saved = snapshot(c);
+    return c;
+  }
+  async function saveSetting(key, value) {
+    try { await sendJson('PUT', '/settings/firm/' + key, { value: JSON.stringify(value) }); return true; }
+    catch (err) { toast('The ' + (key === 'templates' ? 'workflow templates' : 'working days') + ' could not be saved. Check the connection, then save again.'); return false; }
+  }
+  /* Templates are saved as one list, a moment after any change to them. */
+  function queueTplSave() {
+    if (casesState !== 'ready') return;
+    clearTimeout(tplTimer);
+    tplTimer = setTimeout(async () => {
+      const now = JSON.stringify(templates);
+      if (now !== tplSaved && await saveSetting('templates', templates)) tplSaved = now;
+    }, 600);
+  }
+  let saveWarned = false;
+  function queueSave(c) {
+    if (!c || !c.id || !cases.includes(c) || snapshot(c) === c.saved) return;
+    clearTimeout(c.timer);
+    c.timer = setTimeout(() => saveCase(c), 500);
+  }
+  async function saveCase(c) {
+    clearTimeout(c.timer); c.timer = 0;
+    if (!cases.includes(c)) return;
+    if (c.saving) { c.again = true; return; }
+    const body = casePayload(c), now = JSON.stringify(body);
+    if (now === c.saved) return;
+    c.saving = true;
+    try {
+      await sendJson('PUT', '/cases/' + c.id, body);
+      c.saved = now;
+      if (saveWarned) { saveWarned = false; toast(''); }
+    } catch (err) {
+      saveWarned = true;
+      toast('Your last change to “' + c.name + '” is not saved yet. Check the connection. It will be tried again.', true);
+      c.timer = setTimeout(() => saveCase(c), 6000);
+    }
+    c.saving = false;
+    if (c.again) { c.again = false; queueSave(c); }
+  }
+  /* Leaving the page: send what is still waiting. */
+  document.addEventListener('visibilitychange', () => { if (document.hidden) cases.forEach(c => { if (c.timer) saveCase(c); }); });
+
+  async function loadCases() {
+    try {
+      const d = await getJson('/cases'), s = d.settings || {};
+      if (Array.isArray(s.templates)) {
+        templates.splice(0, templates.length, ...s.templates);
+        templates.forEach(t => { seq = Math.max(seq, t.id); t.steps = t.steps || []; t.steps.forEach(st => { st.outcomes = st.outcomes || []; stepSeq = Math.max(stepSeq, st.id); }); });
+      }
+      tplSaved = JSON.stringify(templates);
+      if (s.workdays) {
+        $('#s-weekend').value = s.workdays.weekend === 'fri' ? 'fri' : 'sat';
+        holDraft = (s.workdays.holidays || []).slice(); renderHolidays();
+        config.weekend = s.workdays.weekend === 'fri' ? [5, 6] : [6, 0];
+        config.holidays = holDraft.slice();
+      }
+      cases.splice(0, cases.length, ...d.cases.map(reviveCase));
+      casesState = 'ready';
+    } catch (err) {
+      casesState = 'failed';
+    }
+    if (!views['case'].hidden) renderCases();
+    if (!views.kb.hidden) renderKb();
+    if (!views.settings.hidden && !tplBody.hidden) renderTemplates();
+  }
 
   const caseBody = $('#case-body'), flowFile = $('#flow-file');
   let caseView = { name: 'list' };
@@ -1545,10 +1696,13 @@
     if ((c.bundles || []).length) parts.push(plural(c.bundles.length, 'bundle'));
     if (c.files.length) parts.push('the ' + plural(c.files.length, 'file') + ' in its case folder');
     const also = parts.length > 1 ? parts.slice(0, -1).join(', ') + ' and ' + parts[parts.length - 1] : parts[0];
-    askConfirm('Delete “' + c.name + '”?', (also ? 'This also deletes ' + also + '. ' : '') + 'This cannot be undone.', () => {
-      cases.splice(cases.indexOf(c), 1);
+    askConfirm('Delete “' + c.name + '”?', (also ? 'This also deletes ' + also + '. ' : '') + 'This cannot be undone.', async () => {
+      try { await sendJson('DELETE', '/cases/' + c.id, {}); }
+      catch (err) { toast('“' + c.name + '” could not be deleted. Check the connection, then try again.'); return; }
+      clearTimeout(c.timer);
+      if (cases.includes(c)) cases.splice(cases.indexOf(c), 1);
       if (kbView.name === 'case' && kbView.id === c.id) kbView = { name: 'list' };
-      attachments = attachments.filter(a => !(a.type === 'folder' && a.name === c.name)); renderAttached(); sync();
+      attachments = attachments.filter(a => !(a.type === 'folder' && a.caseId === c.id)); renderAttached(); sync();
       logEvent('Case', 'Deleted a case', c.name);
       if (caseView.name === 'case' && caseView.id === c.id) caseView = { name: 'list' };
       renderCases();
@@ -1558,13 +1712,14 @@
 
   function renderCases() {
     const c = curCase();
+    queueSave(c);
     if (!c) {
       caseView = { name: 'list' };
       caseBody.innerHTML =
         '<h1 class="view-title">Cases</h1><div class="card"><div class="card-pad">' +
         '<div class="card-head"><div><h2>All cases</h2><p>Every case follows a workflow, so anyone in the firm can see what is done, what comes next and when it is due.</p></div>' +
-        '<button type="button" class="btn-solid" data-c="register">Register a case</button></div>' +
-        (cases.length
+        '<button type="button" class="btn-solid" data-c="register"' + (casesState === 'ready' ? '' : ' disabled') + '>Register a case</button></div>' +
+        (notReady() || (cases.length
           ? '<table class="tbl band"><thead><tr><th>Case</th><th class="opt2">Case number</th><th class="opt">Workflow</th><th>Progress</th><th>Next step</th><th class="opt2">Last updated</th><th class="acts">Action</th></tr></thead><tbody>' +
             cases.map(k => {
               const f = k.flow, pr = f ? progress(f) : null, nx = f ? nextStep(f) : null;
@@ -1576,7 +1731,7 @@
                 '<td class="tight opt2">' + relDay(k.updated) + '</td>' +
                 '<td class="acts">' + iconBtn('c', 'open', 'edit', 'Open ' + esc(k.name), k.id) + iconBtn('c', 'del', 'bin', 'Delete ' + esc(k.name), k.id) + '</td></tr>';
             }).join('') + '</tbody></table>'
-          : '<p class="empty">No cases yet. Register the first case to start its workflow.</p>') +
+          : '<p class="empty">No cases yet. Register the first case to start its workflow.</p>')) +
         '</div></div>';
       return;
     }
@@ -1595,7 +1750,7 @@
         (j ? '<div><dt>Judgment</dt><dd>' + esc([j.result, LEVELS[j.level], fmtDate(j.date)].filter(Boolean).join(', ')) + '</dd></div>' : '') +
       '</dl></div>' +
       '<div class="kb-actions"><button type="button" class="btn tall" data-c="folder">Open case folder (' + plural(c.files.length, 'file') + ')</button>' +
-      '<button type="button" class="btn tall" data-c="chat"' + (c.files.length ? '' : ' disabled') + '>Start a chat with this case</button>' +
+      '<button type="button" class="btn tall" data-c="chat"' + (c.files.some(x => x.id) ? '' : ' disabled') + '>Start a chat with this case</button>' +
       '<button type="button" class="btn tall" data-c="del" data-id="' + c.id + '">Delete case</button></div></div>' +
       '<div class="tabs case-tabs" role="tablist" aria-label="Parts of this case">' +
         '<button type="button" role="tab" data-c="tab" data-id="flow" aria-selected="' + (tab === 'flow') + '">Workflow</button>' +
@@ -1677,35 +1832,36 @@
     st.done = null; st.skipped = false; st.skipBy = 0; st.outcome = ''; st.level = '';
     c.updated = new Date(); renderCases();
   }
-  flowFile.addEventListener('change', () => {
+  flowFile.addEventListener('change', async () => {
     const c = curCase(), file = flowFile.files[0];
     flowFile.value = '';
     const st = c && c.flow ? c.flow.steps.find(x => x.id === fileFor) : null;
     if (!st || !file) return;
-    const item = { name: file.name, size: sizeOf(file.size), added: new Date(), ready: false };
-    c.files.unshift(item); st.file = file.name;
-    setTimeout(() => { item.ready = true; }, calm ? 0 : 1800);
-    logEvent('Files', 'Uploaded 1 file', c.name);
-    finish(c, st);
+    toast('Uploading “' + file.name + '” to the case folder…', true);
+    const kept = await uploadToCase(c, [file]);
+    if (!kept.length) { toast(kbNotes[0] || '“' + file.name + '” was not added.'); kbNotes = []; return; }
+    toast('');
+    st.file = kept[0].name;
+    if (curCase() === c) finish(c, st); else queueSave(c);
   });
 
   /* ----- Bundles ----- */
   function bundlesHtml(c) {
     const bundles = c.bundles || [], b = curBundle();
-    if (!b) return '<div class="card-head sub"><div><h3>Bundles of documents</h3><p>Pick documents from the case folder. The assistant suggests a description and date for each, you check them, and the bundle is generated with a cover, an index and continuous page numbers.</p></div>' +
+    if (!b) return '<div class="card-head sub"><div><h3>Bundles of documents</h3><p>Pick documents from the case folder and put them in order. Each row gets a description, a date and its pages; you check them, and the cover and index are made with continuous page numbers.</p></div>' +
       '<button type="button" class="btn-solid" data-c="b-new">New bundle</button></div>' +
       (bundles.length
         ? '<table class="tbl band"><thead><tr><th>Bundle</th><th>Documents</th><th class="opt">Pages</th><th>Status</th><th class="acts">Action</th></tr></thead><tbody>' +
           bundles.map(k => { const r = pageRanges(k).filter(Boolean), pages = r.length ? r[r.length - 1][1] - r[0][0] + 1 : 0;
             return '<tr><td class="main"><button type="button" class="link" data-c="b-open" data-id="' + k.id + '">' + esc(bundleTitle(k)) + '</button></td>' +
               '<td class="tight">' + k.rows.length + '</td><td class="tight opt">' + pages + '</td>' +
-              '<td class="tight">' + (k.generated ? '<span class="state"><i></i>Generated ' + relDay(k.generated) + '</span>' : '<span class="state off"><i></i>Draft</span>') + '</td>' +
+              '<td class="tight">' + (k.generated ? '<span class="state"><i></i>Final, ' + relDay(k.generated).toLowerCase() + '</span>' : '<span class="state off"><i></i>Draft</span>') + '</td>' +
               '<td class="acts">' + iconBtn('c', 'b-open', 'edit', 'Open ' + esc(bundleTitle(k)), k.id) + iconBtn('c', 'b-del', 'bin', 'Delete ' + esc(bundleTitle(k)), k.id) + '</td></tr>'; }).join('') +
           '</tbody></table>'
         : '<p class="empty">No bundles yet. Start one and choose its documents from the case folder.</p>');
     const idb = b.type === 'idb', last = b.rows.length - 1;
     const fld = (key, label, val, help) => '<div class="f"><label for="b-' + key + '">' + label + '</label><input type="text" id="b-' + key + '" data-b="' + key + '" value="' + esc(val) + '">' + (help ? '<p class="help">' + help + '</p>' : '') + '</div>';
-    return '<div class="card-head sub"><div><h3 id="b-title">' + esc(bundleTitle(b)) + '</h3><p>Nothing is filed from here. Check every row, then generate.</p></div>' +
+    return '<div class="card-head sub"><div><h3 id="b-title">' + esc(bundleTitle(b)) + '</h3><p>Nothing is filed from here. Check every row, then mark the bundle as final.</p></div>' +
       '<button type="button" class="btn tall" data-c="b-back">Back to bundles</button></div>' +
       '<div class="bundle"><div class="bundle-main">' +
         '<div class="set-grid b-grid">' +
@@ -1718,9 +1874,7 @@
           '<button type="button" class="btn-solid" data-c="b-add">Add from case folder</button></div></div>' +
         (b.rows.length
           ? '<table class="tbl band b-rows"><thead><tr><th>No.</th><th>Document</th><th>Date</th>' + (idb ? '<th>Part</th>' : '') + '<th>Pages</th><th>In the bundle</th><th>Checked</th><th class="acts">Action</th></tr></thead><tbody>' +
-            b.rows.map((r, i) => r.reading
-              ? '<tr><td class="tight">' + (i + 1) + '</td><td colspan="' + (idb ? 6 : 5) + '"><span class="state reading"><i></i>Reading ' + esc(r.file) + '</span></td><td class="acts">' + iconBtn('c', 'b-rm', 'bin', 'Remove', r.id) + '</td></tr>'
-              : '<tr><td class="tight">' + (i + 1) + '</td>' +
+            b.rows.map((r, i) => '<tr><td class="tight">' + (i + 1) + '</td>' +
                 '<td class="main"><input type="text" data-b="desc" data-row="' + r.id + '" value="' + esc(r.desc) + '" aria-label="Description of document ' + (i + 1) + '"><span class="row-sub">' + esc(r.file) + '</span></td>' +
                 '<td><input type="date" data-b="date" data-row="' + r.id + '" value="' + esc(r.date) + '" aria-label="Date of document ' + (i + 1) + '"></td>' +
                 (idb ? '<td><select data-b="part" data-row="' + r.id + '" aria-label="Part for document ' + (i + 1) + '">' + options([['', 'Not set'], ['A', 'A'], ['B', 'B'], ['C', 'C']], r.part) + '</select></td>' : '') +
@@ -1730,10 +1884,10 @@
                 '<td class="acts">' + iconBtn('c', 'b-up', 'up', 'Move up', r.id, i === 0 || (idb && partRank(b.rows[i - 1]) !== partRank(r))) + iconBtn('c', 'b-down', 'down', 'Move down', r.id, i === last || (idb && partRank(b.rows[i + 1]) !== partRank(r))) + iconBtn('c', 'b-rm', 'bin', 'Remove', r.id) + '</td></tr>').join('') +
             '</tbody></table>' + (idb ? '<p class="help">Parts follow what is agreed with the other side, so a lawyer sets them. Rows are kept in part order: A, B, C, then rows with no part.</p>' : '')
           : '<p class="empty">No documents yet. Add them from the case folder.</p>') +
-        '<div class="b-foot"><button type="button" class="btn-solid" id="b-generate" data-c="b-gen">Generate bundle</button>' +
+        '<div class="b-foot"><button type="button" class="btn-solid" id="b-generate" data-c="b-gen">Mark as final</button>' +
           '<button type="button" class="btn tall" data-c="b-doc"' + (b.rows.length ? '' : ' disabled') + '>Download cover and index (Word)</button>' +
           '<span class="set-status" id="b-hint" role="status"></span></div>' +
-        '<p class="help">In this preview the cover and index download as a Word file. The merged, page-numbered PDF is produced by the server once the app is built.</p>' +
+        '<p class="help">The cover and index download as a Word file. The page count is filled in where a PDF states it; set the others by hand. Joining the documents into one page-numbered PDF is not built yet.</p>' +
       '</div><aside class="bundle-side" aria-label="Preview of the cover and index"><h3>Preview</h3><div class="paper" id="b-paper"></div></aside></div>';
   }
   /* The cover and index, as they will be printed. Used for the preview and for the Word download. */
@@ -1743,10 +1897,10 @@
     const row = (r, n) => { const g = ranges[b.rows.indexOf(r)]; return '<tr><td>' + n + '</td><td>' + esc(r.desc || r.file) + '</td><td>' + dmy(r.date) + '</td><td>' + (g ? (g[0] === g[1] ? g[0] : g[0] + ' - ' + g[1]) : '') + '</td></tr>'; };
     let body = '', n = 0;
     if (idb) ['A', 'B', 'C', ''].forEach(p => {
-      const rows = b.rows.filter(r => r.part === p && !r.reading); if (!rows.length) return;
+      const rows = b.rows.filter(r => r.part === p); if (!rows.length) return;
       if (p) body += '<tr><td colspan="4" class="part">BAHAGIAN ' + p + '</td></tr>';
       body += rows.map(r => row(r, ++n)).join('');
-    }); else body = b.rows.filter(r => !r.reading).map(r => row(r, ++n)).join('');
+    }); else body = b.rows.map(r => row(r, ++n)).join('');
     return '<p class="c">' + esc((b.court || '[Mahkamah]').toUpperCase()) + '</p><p class="c">' + esc(b.number ? 'NO. KES: ' + b.number : '[No. kes]') + '</p>' +
       '<p class="c">ANTARA</p><p class="c"><b>' + esc(b.p1 || '[Pihak pertama]') + '</b></p><p class="c">DAN</p><p class="c"><b>' + esc(b.p2 || '[Pihak kedua]') + '</b></p>' +
       '<p class="c title"><b>' + esc(bundleTitle(b).toUpperCase()) + '</b></p>' +
@@ -1757,25 +1911,21 @@
   function refreshBundle(c, b) {
     const ranges = pageRanges(b);
     b.rows.forEach((r, i) => { const cell = $('[data-range="' + r.id + '"]', caseBody); if (cell && ranges[i]) cell.textContent = ranges[i][0] === ranges[i][1] ? 'p. ' + ranges[i][0] : 'pp. ' + ranges[i][0] + ' to ' + ranges[i][1]; });
-    const reading = b.rows.filter(r => r.reading).length, todo = b.rows.filter(r => !r.reading && !r.checked).length;
+    const todo = b.rows.filter(r => !r.checked).length;
     const gen = $('#b-generate'), hint = $('#b-hint'); if (!gen) return;
-    gen.disabled = !b.rows.length || reading > 0 || todo > 0;
+    gen.disabled = !b.rows.length || todo > 0;
     hint.textContent = !b.rows.length ? 'Add documents first.'
-      : reading ? 'Reading ' + plural(reading, 'document') + '.'
       : todo ? 'Tick “Checked” on each row after checking it. ' + plural(todo, 'row') + ' left.'
-      : b.generated ? 'Generated. Saved to the case folder as “' + b.saved + '”.' + (b.step ? ' Attached to the step “' + b.step + '”.' : '')
-      : 'Every row is checked. Ready to generate.';
+      : b.generated ? 'Marked as final. Download the cover and index, then place the documents behind it in this order.'
+      : 'Every row is checked. Ready to mark as final.';
     $('#b-title').textContent = bundleTitle(b);
     $('#b-paper').innerHTML = bundleDoc(b);
+    queueSave(c);
   }
   function generateBundle(c, b) {
-    b.generated = new Date(); b.saved = bundleTitle(b) + '.pdf'; b.step = '';
-    const r = pageRanges(b).filter(Boolean);
-    if (!c.files.some(x => x.name === b.saved)) c.files.unshift({ name: b.saved, size: 'Sample', added: new Date(), ready: true, pages: r.length ? r[r.length - 1][1] : 0 });
-    const st = c.flow ? c.flow.steps.find(x => isOpen(c.flow, x) && /ikatan/i.test(x.name)) : null;
-    if (st) { st.file = b.saved; b.step = st.name; }
+    b.generated = new Date();
     c.updated = new Date();
-    logEvent('Case', 'Generated a bundle', c.name + ': ' + bundleTitle(b));
+    logEvent('Case', 'Marked a bundle as final', c.name + ': ' + bundleTitle(b));
     renderCases();
   }
   function downloadIndex(b, btn) {
@@ -1803,7 +1953,7 @@
   /* Choosing files from the case folder for a bundle. */
   const bfDlg = $('#bfile-dialog');
   function openBundleFiles(c, b) {
-    const free = c.files.filter(f => !b.rows.some(r => r.src === f) && !(c.bundles || []).some(k => k.saved === f.name));
+    const free = c.files.filter(f => f.id && !b.rows.some(r => r.fileId === f.id));
     $('#bfile-body').innerHTML = free.length
       ? '<table class="tbl"><thead><tr><th></th><th>File</th><th class="opt">Added</th><th class="opt">Size</th></tr></thead><tbody>' +
         free.map((f, i) => '<tr><td><input type="checkbox" id="bf-' + i + '" value="' + c.files.indexOf(f) + '" checked></td><td><label for="bf-' + i + '">' + esc(f.name) + '</label></td><td class="tight opt">' + relDay(f.added) + '</td><td class="tight opt">' + esc(f.size) + '</td></tr>').join('') + '</tbody></table>'
@@ -1829,7 +1979,7 @@
     const c = curCase(); if (!c) return;
     if (a === 'tab') { caseView.tab = btn.dataset.id; caseView.bundle = 0; choosing = 0; renderCases(); return; }
     if (a === 'folder') { show('kb'); kbView = { name: 'case', id: c.id }; renderKb(); window.scrollTo(0, 0); return; }
-    if (a === 'chat') { newChat(); addAttachment({ type: 'folder', name: c.name, count: c.files.length }); return; }
+    if (a === 'chat') { newChat(); addAttachment({ type: 'folder', caseId: c.id, name: c.name, count: c.files.filter(x => x.id).length }); return; }
     if (a === 'start') {
       const t = templates.find(x => x.id === +$('#flow-pick').value);
       if (t) { startFlow(c, t); c.updated = new Date(); logEvent('Case', 'Started a workflow', c.name + ': ' + t.name); renderCases(); }
@@ -2061,6 +2211,7 @@
   show('home');
   $('#s-who').textContent = 'Signed in as ' + user + '.';
   loadChats();
+  loadCases();
   armIdle();
   input.focus();
 })();

@@ -1,0 +1,163 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\ActivityLog;
+use App\Models\ChatFile;
+use App\Models\FirmSetting;
+use App\Models\LegalCase;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
+
+/**
+ * The firm's cases: the register, each case's workflow and bundles, and its folder of documents.
+ * Everyone who can sign in sees every case.
+ */
+class CaseController extends Controller
+{
+    /** The most a workflow or a set of bundles may weigh as JSON. Far above what a real case needs. */
+    private const JSON_LIMIT = 1024 * 1024;
+
+    /**
+     * Every case, the one changed last first, with the firm's saved settings.
+     */
+    public function index(): JsonResponse
+    {
+        return response()->json([
+            'cases' => LegalCase::with('files')->latest('updated_at')->latest('id')->get()->map->summary(),
+            'settings' => (object) FirmSetting::everything(),
+        ]);
+    }
+
+    public function store(Request $request): JsonResponse
+    {
+        $case = LegalCase::create($this->fields($request, true) + ['user_id' => $request->user()->id]);
+        ActivityLog::record('Case', 'Registered a case', $case->name, $request->user());
+
+        return response()->json($case->load('files')->summary(), 201);
+    }
+
+    /**
+     * Saves what changed: the details, the workflow, the bundles. Only the fields that are sent are touched.
+     */
+    public function update(Request $request, LegalCase $case): JsonResponse
+    {
+        $case->fill($this->fields($request, false));
+        $case->updated_at = now();
+        $case->save();
+
+        return response()->json(['id' => $case->id, 'updated' => $case->updated_at->toIso8601String()]);
+    }
+
+    public function destroy(Request $request, LegalCase $case): JsonResponse
+    {
+        $name = $case->name;
+        $case->deleteWithFolder();
+        ActivityLog::record('Case', 'Deleted a case', $name, $request->user());
+
+        return response()->json(['deleted' => true]);
+    }
+
+    /**
+     * Adds one file to the case folder.
+     */
+    public function storeFile(Request $request, LegalCase $case): JsonResponse
+    {
+        $file = ChatFileController::keep($request, $case);
+        $case->touch();
+        ActivityLog::record('Files', 'Added a file to a case folder', $case->name.': '.$file->name, $request->user());
+
+        return response()->json($file->summary(), 201);
+    }
+
+    /**
+     * Takes a file out of the case folder. A chat that used it keeps its copy.
+     */
+    public function destroyFile(Request $request, LegalCase $case, ChatFile $file): JsonResponse
+    {
+        abort_unless($file->legal_case_id === $case->id, 404);
+
+        $name = $file->name;
+        $file->leaveCase();
+        $case->touch();
+        ActivityLog::record('Files', 'Deleted a file from a case folder', $case->name.': '.$name, $request->user());
+
+        return response()->json(['deleted' => true]);
+    }
+
+    /**
+     * Saves one of the firm's settings: the workflow templates or the working days.
+     */
+    public function saveSetting(Request $request, string $key): JsonResponse
+    {
+        abort_unless(in_array($key, FirmSetting::KEYS, true), 404);
+
+        $value = $this->json($request->validate(['value' => ['required', 'string']])['value'], 'value') ?? [];
+
+        FirmSetting::updateOrCreate(['key' => $key], ['value' => $value]);
+        ActivityLog::record('Settings', $key === 'templates' ? 'Changed the workflow templates' : 'Changed the working days', '', $request->user());
+
+        return response()->json(['saved' => true]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function fields(Request $request, bool $new): array
+    {
+        $data = $request->validate([
+            'name' => [$new ? 'required' : 'sometimes', 'string', 'max:200'],
+            'client' => ['sometimes', 'nullable', 'string', 'max:200'],
+            'authority' => ['sometimes', 'nullable', 'string', 'max:200'],
+            'number' => ['sometimes', 'nullable', 'string', 'max:100'],
+            // Sent as JSON text, so that empty values inside them arrive as they were written.
+            'flow' => ['sometimes', 'nullable', 'string'],
+            'bundles' => ['sometimes', 'nullable', 'string'],
+        ], [
+            'name.required' => 'Give the case a name.',
+        ]);
+
+        foreach (['client', 'authority', 'number'] as $text) {
+            if (array_key_exists($text, $data)) {
+                $data[$text] = trim((string) $data[$text]);
+            }
+        }
+
+        if (isset($data['name'])) {
+            $data['name'] = trim($data['name']);
+        }
+
+        foreach (['flow', 'bundles'] as $json) {
+            if (array_key_exists($json, $data)) {
+                $data[$json] = $this->json($data[$json], $json);
+            }
+        }
+
+        return $data;
+    }
+
+    /**
+     * Reads JSON text sent by the screen. Nothing, or the word null, means there is none.
+     *
+     * @return array<mixed>|null
+     */
+    private function json(?string $text, string $field): ?array
+    {
+        if ($text === null || $text === '' || $text === 'null') {
+            return null;
+        }
+
+        if (strlen($text) > self::JSON_LIMIT) {
+            throw ValidationException::withMessages([$field => 'This is too large to save.']);
+        }
+
+        $value = json_decode($text, true);
+
+        if (! is_array($value)) {
+            throw ValidationException::withMessages([$field => 'This could not be read, so it was not saved.']);
+        }
+
+        return $value;
+    }
+}

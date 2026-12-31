@@ -13,7 +13,7 @@ class FilesPrune extends Command
 
     public function handle(): int
     {
-        $files = ChatFile::doesntHave('messages')->where('created_at', '<', now()->subHours(config('assistant.files.unused_hours')))->get();
+        $files = ChatFile::doesntHave('messages')->whereNull('legal_case_id')->where('created_at', '<', now()->subHours(config('assistant.files.unused_hours')))->get();
         $files->each->deleteWithContents();
 
         $this->info('Deleted '.$files->count().' unused '.($files->count() === 1 ? 'upload' : 'uploads').'.');

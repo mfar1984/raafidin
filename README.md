@@ -13,9 +13,19 @@ Built with Laravel on PHP 8.4 or newer, with MariaDB on the server. The pages ar
 
 - Files in a chat: PDF, Word (.docx), Excel (.xlsx), PowerPoint (.pptx), CSV, TXT, MD, PNG and JPG, by the + button, a paste or a drop. Up to 10 files a question; a PDF up to 30 MB, other files up to 10 MB. Files stay with their chat, can be opened again, and can be attached again after the earlier part of a chat is archived.
 
-Not in the chat yet: importing case folders from the knowledge base. The answers come from Claude's own knowledge of Malaysian law and from the attached files, not from a legal database, so every source must be checked before it is relied on.
+- Cases: a case is registered once and everyone who can sign in sees it. Its workflow (steps, due dates, outcomes, documents attached to a step) and its bundles of documents are saved a moment after each change.
+- Case folders (My knowledge base): every case has a folder of documents, kept on the server. The same file types and sizes as in a chat. "Import case folder" in the chat's + menu, or "Start a chat with this case", sends every document in the folder to Claude with the question.
+- Workflow templates and the working days (weekend and public holidays, in Settings) are saved for the whole firm.
 
-Everything else behind the sign-in page (cases, workflows, bundles, knowledge base, settings) is still the design preview: it runs in the browser with sample data and saves nothing. Each part moves to the server as it is built. The original static prototype is kept in `design/`.
+The answers come from Claude's own knowledge of Malaysian law and from the attached files, not from a legal database, so every source must be checked before it is relied on.
+
+Not built yet:
+
+- A bundle of documents gives its cover and index as a Word file. Joining the documents themselves into one page-numbered PDF is not built.
+- Settings other than the workflow templates and the working days (firm details, security, AI, the activity log screen) and the second sign-in step are still the design preview: they change the screen and save nothing.
+- If two people change the same case at the same moment, the last save wins.
+
+The original static prototype is kept in `design/`.
 
 ## Run it on your computer
 
@@ -46,13 +56,13 @@ What Claude is told (Malaysian law only, how to cite, the reply format) is in `a
 
 ## Files
 
-Uploads are kept in `storage/app/private/chat-files/`, outside the web root; a file is served only to the person who uploaded it. Back this folder up with the database. It is not in git.
+Uploads are kept outside the web root, in `storage/app/private/`: `chat-files/` for files attached in a chat, served only to the person who uploaded them, and `case-files/` for case folders, served to anyone who is signed in. Back both folders up with the database. They are not in git.
 
 Claude reads PDFs and pictures as they are. Word, Excel and PowerPoint files are read into text on the server first (`app/Files/OfficeText.php`), so pictures inside them are not seen, and paragraph numbers that Word adds by itself are missing from the text. For a document where layout or numbering matters, attach a PDF. Old `.doc`, `.xls` and `.ppt` files and password-protected PDFs are refused.
 
-Every file in the current part of a chat is sent to Claude again with each follow-up question, and counts towards the cost each time. The limits are in `config/assistant.php`: 40 MB of files per part of a chat, 600 PDF pages, and a chat archives its earlier part after 400,000 tokens.
+Every file in the current part of a chat is sent to Claude again with each follow-up question, and counts towards the cost each time. The limits are in `config/assistant.php`: 40 MB of files per part of a chat, 600 PDF pages, and a chat archives its earlier part after 400,000 tokens. A case folder counts in full towards these limits, so a folder larger than them cannot be imported whole: attach the documents the question needs instead. Importing the same folder again in the same chat sends only the documents added since.
 
-Uploads that were never sent with a question are deleted after a day by `php artisan files:prune`, which the scheduler runs nightly.
+Uploads that were never sent with a question are deleted after a day by `php artisan files:prune`, which the scheduler runs nightly. Files in a case folder are never deleted this way. A file deleted from a case folder, or with its case, stays with any chat that already used it.
 
 ## People who can sign in
 

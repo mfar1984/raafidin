@@ -9,6 +9,7 @@ use App\Models\ActivityLog;
 use App\Models\Chat;
 use App\Models\ChatFile;
 use App\Models\ChatMessage;
+use App\Models\LegalCase;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
@@ -97,6 +98,8 @@ class ChatController extends Controller
             'chat_id' => ['nullable', 'integer'],
             'file_ids' => ['nullable', 'array', 'max:'.config('assistant.files.per_question')],
             'file_ids.*' => ['integer', 'distinct'],
+            'case_ids' => ['nullable', 'array', 'max:20'],
+            'case_ids.*' => ['integer', 'distinct'],
         ], [
             'file_ids.max' => 'A question takes up to :max files. Remove some, then ask again.',
         ]);
@@ -111,20 +114,49 @@ class ChatController extends Controller
             $this->mine($request, $chat);
         }
 
-        // The files, in the order they were attached. Only the person's own files can be used.
+        // The files, in the order they were attached: the person's own uploads, or files from a case folder.
         $ids = $data['file_ids'] ?? [];
-        $files = ChatFile::where('user_id', $user->id)->whereIn('id', $ids)->get()->sortBy(fn (ChatFile $f) => array_search($f->id, $ids))->values();
+        $files = ChatFile::whereIn('id', $ids)->where(fn ($q) => $q->where('user_id', $user->id)->orWhereNotNull('legal_case_id'))
+            ->get()->sortBy(fn (ChatFile $f) => array_search($f->id, $ids))->values();
 
         if ($files->count() !== count($ids)) {
             throw ValidationException::withMessages(['text' => 'One of the files is no longer on the server. Remove it, attach it again, then ask.']);
         }
 
-        // Every file in this part of the chat goes to Claude again with each question, so their total is capped.
-        $carried = $chat && ! $chat->isLong($limit) ? $chat->sentBytes() : 0;
-        $cap = config('assistant.files.chat_mb');
+        // What this part of the chat already holds. A chat about to archive its earlier part starts empty.
+        $fresh = ! $chat || $chat->isLong($limit);
+        $held = $fresh ? collect() : $chat->partFiles();
 
-        if ($files->isNotEmpty() && $carried + $files->sum('sent_size') > $cap * 1024 * 1024) {
-            throw ValidationException::withMessages(['text' => 'The files in this chat would add up to more than '.$cap.' MB, which is the most that can be read together. Remove a file, or start a new chat for it.']);
+        // Case folders bring every file in them that this part of the chat does not hold yet.
+        $folderOf = [];
+        foreach ($data['case_ids'] ?? [] as $caseId) {
+            $case = LegalCase::find($caseId);
+
+            if (! $case) {
+                throw ValidationException::withMessages(['text' => 'One of the case folders no longer exists. Remove it, then ask again.']);
+            }
+
+            foreach ($case->files()->reorder('id')->get() as $file) {
+                if (! $files->contains('id', $file->id) && ! $held->contains('id', $file->id)) {
+                    $files->push($file);
+                    $folderOf[$file->id] = $case->name;
+                }
+            }
+        }
+
+        $rules = config('assistant.files');
+
+        if ($files->count() > $rules['folder_files']) {
+            throw ValidationException::withMessages(['text' => 'These case folders hold '.$files->count().' files, and one question takes up to '.$rules['folder_files'].'. Import fewer folders, or attach only the files this question needs.']);
+        }
+
+        // Every file in this part of the chat goes to Claude again with each question, so their total is capped.
+        if ($files->isNotEmpty() && $held->sum('sent_size') + $files->sum('sent_size') > $rules['chat_mb'] * 1024 * 1024) {
+            throw ValidationException::withMessages(['text' => 'The files in this chat would add up to more than '.$rules['chat_mb'].' MB, which is the most that can be read together. Remove a file, or start a new chat for it.']);
+        }
+
+        if ($files->isNotEmpty() && $held->sum('pages') + $files->sum('pages') > $rules['pdf_pages']) {
+            throw ValidationException::withMessages(['text' => 'The PDFs in this chat would add up to more than '.$rules['pdf_pages'].' pages, which is the most Claude reads at once. Attach only the PDFs this question needs, or start a new chat.']);
         }
 
         $chat ??= Chat::create(['user_id' => $user->id, 'title' => Str::limit($text, 70, '…')]);
@@ -134,8 +166,8 @@ class ChatController extends Controller
         $history[] = ['role' => 'user', 'content' => $text, 'files' => $files->all()];
 
         $question = $chat->messages()->create(['role' => 'user', 'content' => $text]);
-        $question->files()->attach($files->values()->mapWithKeys(fn (ChatFile $f, int $i) => [$f->id => ['position' => $i]])->all());
-        $question->setRelation('files', $files);
+        $question->files()->attach($files->values()->mapWithKeys(fn (ChatFile $f, int $i) => [$f->id => ['position' => $i, 'folder' => $folderOf[$f->id] ?? null]])->all());
+        $question->load('files');
         $chat->update(['asked_at' => now()]);
         ActivityLog::record('Chat', 'Asked a question', $chat->title, $user);
         if ($files->isNotEmpty()) {
@@ -204,7 +236,8 @@ class ChatController extends Controller
         return [
             'id' => $question->id,
             'text' => $question->content,
-            'files' => $question->files->map->summary()->all(),
+            // A file that came with its case folder carries the folder's name.
+            'files' => $question->files->map(fn (ChatFile $f) => $f->summary() + ['folder' => $f->pivot->folder])->all(),
             'answer' => $answer?->content ?? '',
             'error' => $answer ? $answer->error : 'This question was not answered. Ask it again.',
             'cut' => in_array($answer?->stop_reason, ['max_tokens', 'model_context_window_exceeded'], true),

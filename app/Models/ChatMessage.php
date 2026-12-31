@@ -25,6 +25,6 @@ class ChatMessage extends Model
      */
     public function files(): BelongsToMany
     {
-        return $this->belongsToMany(ChatFile::class)->withPivot('position')->orderByPivot('position');
+        return $this->belongsToMany(ChatFile::class)->withPivot('position', 'folder')->orderByPivot('position');
     }
 }

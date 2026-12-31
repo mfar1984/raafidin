@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="ms">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A.R Majidi & Co: pilihan logo</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,500;0,7..72,600;1,7..72,400;1,7..72,500&display=swap" rel="stylesheet">
+<style>
+:root {
+  --ink: #15213A; --ink-2: #3A4560; --muted: #687188; --paper: #fff;
+  --wash: #F1F3F6; --line: #DCE0E8; --crimson: #A6173A;
+  --serif: "Literata", Georgia, serif;
+  --sans: "Hanken Grotesk", system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; padding: clamp(1.5rem, 5vw, 4rem); font: 400 1rem/1.5 var(--sans); color: var(--ink); background: var(--paper); }
+h1 { margin: 0; font: 500 2rem/1.2 var(--serif); letter-spacing: -.01em; }
+h2 { margin: 0; font: 600 1.05rem/1.3 var(--sans); }
+p { margin: 0; }
+.intro { margin-top: .6rem; max-width: 40rem; color: var(--ink-2); }
+.back { display: inline-block; margin-bottom: 1.5rem; color: var(--ink); font-weight: 600; }
+
+.options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.25rem; margin-top: 2rem; max-width: 52rem; }
+.option { border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+.option.pick { border: 2px solid var(--ink); }
+.stage { display: grid; place-items: center; height: 11rem; background: var(--wash); }
+.lockup { display: flex; align-items: center; gap: .9rem; }
+.wordmark { font: 500 1.5rem/1.1 var(--serif); letter-spacing: -.01em; white-space: nowrap; }
+.wordmark i { font-weight: 400; }
+.sizes { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 1.25rem; padding: 1rem 1.1rem; border-top: 1px solid var(--line); }
+.rail-sample { display: grid; place-items: center; width: 4rem; height: 4rem; background: var(--ink); border-radius: 10px; flex: none; }
+.chat-sample { display: flex; align-items: center; gap: .55rem; font-size: .875rem; font-weight: 600; color: var(--ink-2); white-space: nowrap; }
+.notes { padding: 1rem 1.1rem 1.2rem; border-top: 1px solid var(--line); }
+.notes p { margin-top: .4rem; color: var(--ink-2); font-size: .94rem; }
+.tag { display: inline-block; margin-left: .5rem; padding: .1rem .55rem; background: var(--ink); color: #fff; border-radius: 999px; font-size: .78rem; font-weight: 600; vertical-align: .1em; }
+
+/* The marks scale with --s, so the same drawing is shown at every size */
+.mk {
+  position: relative; flex: none;
+  width: var(--s); height: var(--s); font-size: var(--s);
+  display: grid; place-items: center;
+  background: var(--crimson); color: #fff; border-radius: .22em;
+  font-family: var(--serif); line-height: 1;
+}
+.mk.a span { font-size: .36em; font-weight: 600; letter-spacing: -.01em; }
+.mk.b span { font-size: .68em; font-weight: 500; }
+.mk.c .big { position: absolute; left: 0; right: 0; bottom: .09em; text-align: center; font-size: .62em; font-weight: 500; }
+.mk.c .small { position: absolute; left: 15%; top: 14%; font: 700 .2em/1 var(--sans); letter-spacing: .08em; }
+
+/* Hologram finish, black and white only: light rays turn behind the letters and a sheen crosses them */
+@property --holo { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+.mk.holo {
+  isolation: isolate; overflow: hidden;
+  background: #000; color: #fff;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .6);
+}
+.mk.holo::before {
+  content: ""; position: absolute; inset: 0; z-index: -1;
+  background:
+    repeating-linear-gradient(115deg, rgba(255, 255, 255, .14) 0 1px, transparent 1px 4px),
+    repeating-conic-gradient(from var(--holo) at 50% 135%,
+      #000 0deg, #000 16deg, #5a5a5a 23deg, #000 30deg,
+      #000 42deg, #3a3a3a 47deg, #000 52deg, #000 60deg);
+  animation: holo-rays 7s linear infinite;
+}
+.mk.holo span {
+  background: linear-gradient(100deg, #fff 0%, #fff 38%, #b5b5b5 50%, #fff 62%, #fff 100%) 0 0 / 3em 100% repeat-x;
+  -webkit-background-clip: text; background-clip: text;
+  color: transparent;
+  animation: holo-sheen 3.2s linear infinite;
+}
+@keyframes holo-rays { to { --holo: 60deg; } }
+@keyframes holo-sheen { to { background-position-x: -3em; } }
+.mk.flat { background: #000; color: #fff; }
+.option.pick .rail-sample { background: #000; }
+.print-sample { display: flex; align-items: center; gap: .55rem; font-size: .875rem; color: var(--ink-2); }
+@media (prefers-reduced-motion: reduce) { .mk.holo::before, .mk.holo span { animation: none; } }
+
+@media (max-width: 56rem) { .options { grid-template-columns: 1fr; max-width: 26rem; } }
+</style>
+</head>
+<body>
+  <a class="back" href="index.html">Kembali ke reka bentuk chat</a>
+  <h1>Pilihan logo untuk A.R Majidi &amp; Co</h1>
+  <p class="intro">Setiap pilihan ditunjukkan pada tiga saiz sebenar: bersama nama firma, pada bar tepi, dan di sebelah jawapan AI dalam chat.</p>
+
+  <div class="options">
+
+    <section class="option pick">
+      <div class="stage">
+        <div class="lockup"><div class="mk a holo" style="--s:4.5rem"><span>ARM</span></div><div class="wordmark">A.R Majidi <i>&amp;</i> Co</div></div>
+      </div>
+      <div class="sizes">
+        <div class="rail-sample"><div class="mk a holo" style="--s:2.5rem"><span>ARM</span></div></div>
+        <div class="chat-sample"><div class="mk a holo" style="--s:2rem"><span>ARM</span></div>A.R Majidi &amp; Co assistant</div>
+        <div class="print-sample"><div class="mk a flat" style="--s:2rem"><span>ARM</span></div>Versi cetakan, tanpa kilauan</div>
+      </div>
+      <div class="notes">
+        <h2>D. Hologram hitam putih<span class="tag">Baharu</span></h2>
+        <p>Monogram ARM yang sama dengan kemasan hologram: sinar cahaya berputar di belakang huruf dan kilauan melintas di atasnya. Tiada warna lain selain hitam, putih dan kelabu kilauan.</p>
+      </div>
+    </section>
+
+    <section class="option">
+      <div class="stage">
+        <div class="lockup"><div class="mk a" style="--s:4.5rem"><span>ARM</span></div><div class="wordmark">A.R Majidi <i>&amp;</i> Co</div></div>
+      </div>
+      <div class="sizes">
+        <div class="rail-sample"><div class="mk a" style="--s:2.5rem"><span>ARM</span></div></div>
+        <div class="chat-sample"><div class="mk a" style="--s:2rem"><span>ARM</span></div>A.R Majidi &amp; Co assistant</div>
+      </div>
+      <div class="notes">
+        <h2>A. Monogram ARM<span class="tag">Disyorkan</span></h2>
+        <p>Tiga huruf awal nama firma. Jelas milik firma ini, dan masih boleh dibaca pada saiz kecil dalam chat.</p>
+      </div>
+    </section>
+
+    <section class="option">
+      <div class="stage">
+        <div class="lockup"><div class="mk b" style="--s:4.5rem"><span>M</span></div><div class="wordmark">A.R Majidi <i>&amp;</i> Co</div></div>
+      </div>
+      <div class="sizes">
+        <div class="rail-sample"><div class="mk b" style="--s:2.5rem"><span>M</span></div></div>
+        <div class="chat-sample"><div class="mk b" style="--s:2rem"><span>M</span></div>A.R Majidi &amp; Co assistant</div>
+      </div>
+      <div class="notes">
+        <h2>B. Huruf M</h2>
+        <p>Paling ringkas dan paling tajam pada saiz kecil. Kelemahannya, banyak firma lain juga boleh guna huruf M.</p>
+      </div>
+    </section>
+
+    <section class="option">
+      <div class="stage">
+        <div class="lockup"><div class="mk c" style="--s:4.5rem"><span class="small">AR</span><span class="big">M</span></div><div class="wordmark">A.R Majidi <i>&amp;</i> Co</div></div>
+      </div>
+      <div class="sizes">
+        <div class="rail-sample"><div class="mk c" style="--s:2.5rem"><span class="small">AR</span><span class="big">M</span></div></div>
+        <div class="chat-sample"><div class="mk c" style="--s:2rem"><span class="small">AR</span><span class="big">M</span></div>A.R Majidi &amp; Co assistant</div>
+      </div>
+      <div class="notes">
+        <h2>C. AR di bahu M</h2>
+        <p>Paling berkarakter pada saiz besar, sesuai untuk kepala surat. Huruf AR jadi terlalu halus pada saiz chat.</p>
+      </div>
+    </section>
+
+  </div>
+</body>
+</html>

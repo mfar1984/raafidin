@@ -37,7 +37,7 @@ class ChatFilesTest extends TestCase
         {
             public function __construct(private Reply $reply, private array &$sent) {}
 
-            public function answer(string $system, array $messages, callable $onText): Reply
+            public function answer(string $system, array $messages, callable $onText, ?callable $onProgress = null): Reply
             {
                 $this->sent = $messages;
 

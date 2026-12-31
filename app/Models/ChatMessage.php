@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 
-#[Fillable(['chat_id', 'role', 'content', 'part', 'archived_at', 'stop_reason', 'model', 'input_tokens', 'output_tokens', 'error'])]
+#[Fillable(['chat_id', 'role', 'content', 'part', 'archived_at', 'stop_reason', 'model', 'input_tokens', 'output_tokens', 'cache_read_tokens', 'cache_write_tokens', 'cost_usd', 'context', 'error'])]
 class ChatMessage extends Model
 {
     protected function casts(): array

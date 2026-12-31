@@ -38,8 +38,18 @@ What does a real answer look like?
 </next>
 TEXT;
 
-    public function answer(string $system, array $messages, callable $onText): Reply
+    public function answer(string $system, array $messages, callable $onText, ?callable $onProgress = null): Reply
     {
+        // A few sample lines of "what it is working on", as Claude sends while it thinks.
+        foreach (['Reading the question.', 'Looking at what was attached.', 'Putting the sample answer in order.'] as $line) {
+            if ($onProgress) {
+                $onProgress($line);
+            }
+            if (! app()->runningUnitTests()) {
+                usleep(900000);
+            }
+        }
+
         // Names the files that arrived, so attaching can be tried without a key.
         $names = [];
         foreach ($messages as $message) {
@@ -47,7 +57,11 @@ TEXT;
                 $names[] = $file->name.' ('.$file->kind.')';
             }
         }
-        $text = ($names ? 'Files that reached the assistant in this chat: '.implode(', ', $names).".\n\n" : '').self::SAMPLE;
+        $told = array_filter(array_column($messages, 'context'));
+
+        $text = ($names ? 'Files that reached the assistant in this chat: '.implode(', ', $names).".\n\n" : '')
+            .($told ? "Case details that reached the assistant:\n\n".implode("\n\n", array_map(fn (string $c) => '- '.str_replace("\n", "\n- ", $c), $told))."\n\n" : '')
+            .self::SAMPLE;
 
         foreach (mb_str_split($text, 24) as $piece) {
             $onText($piece);

@@ -4,6 +4,7 @@ namespace App\Assistant;
 
 use Anthropic\Beta\Messages\BetaRawContentBlockDeltaEvent;
 use Anthropic\Beta\Messages\BetaTextDelta;
+use Anthropic\Beta\Messages\BetaThinkingDelta;
 use Anthropic\Client;
 use Anthropic\Core\Exceptions\APIConnectionException;
 use Anthropic\Core\Exceptions\APIStatusException;
@@ -26,7 +27,7 @@ use Throwable;
  */
 class ClaudeAssistant implements Assistant
 {
-    public function answer(string $system, array $messages, callable $onText): Reply
+    public function answer(string $system, array $messages, callable $onText, ?callable $onProgress = null): Reply
     {
         $key = config('assistant.key');
 
@@ -42,29 +43,42 @@ class ClaudeAssistant implements Assistant
 
             $client = new Client(apiKey: $key, requestOptions: ['timeout' => 900.0, 'maxRetries' => 2]);
 
-            // The beta call is used for one thing: if the model declines a question for policy
-            // reasons, the API retries it on a fallback model instead of returning nothing.
-            $stream = $client->beta->messages->createStream(
-                maxTokens: config('assistant.max_tokens'),
-                messages: array_map(fn (array $m) => ['role' => $m['role'], 'content' => self::content($m)], $messages),
-                model: config('assistant.model'),
-                system: $system,
-                outputConfig: ['effort' => config('assistant.effort')],
-                // Lets the API reuse the earlier part of the conversation at a lower price.
-                cacheControl: ['type' => 'ephemeral'],
-                fallbacks: 'default',
-                betas: ['server-side-fallback-2026-07-01'],
-            );
-
+            $sent = array_map(fn (array $m) => ['role' => $m['role'], 'content' => self::content($m)], $messages);
+            $titles = config('assistant.thinking_titles');
             $whole = MessageAccumulator::forBetaMessages();
+            $heard = false;
 
-            foreach ($stream as $event) {
-                $whole->accumulate($event);
+            $read = function (bool $titles) use ($client, $system, $sent, $whole, $onText, $onProgress, &$text, &$heard): void {
+                foreach ($this->stream($client, $system, $sent, $titles) as $event) {
+                    $heard = true;
+                    $whole->accumulate($event);
 
-                if ($event instanceof BetaRawContentBlockDeltaEvent && $event->delta instanceof BetaTextDelta) {
-                    $text .= $event->delta->text;
-                    $onText($event->delta->text);
+                    if (! $event instanceof BetaRawContentBlockDeltaEvent) {
+                        continue;
+                    }
+
+                    if ($event->delta instanceof BetaTextDelta) {
+                        $text .= $event->delta->text;
+                        $onText($event->delta->text);
+                    } elseif ($onProgress) {
+                        // While Claude thinks it sends short lines saying what it is working on, and empty ones in between.
+                        $line = $event->delta instanceof BetaThinkingDelta ? trim($event->delta->thinking) : '';
+                        $onProgress($line === '' ? null : $line);
+                    }
                 }
+            };
+
+            try {
+                $read($titles);
+            } catch (BadRequestException $e) {
+                // The lines about what Claude is working on are a beta feature. If the API will not take
+                // the request with them, the question is asked again without them.
+                if (! $titles || $heard || ! preg_match('/thinking|display|titles|beta/i', $e->getMessage())) {
+                    throw $e;
+                }
+
+                Log::warning('Claude refused the request with thinking titles; asked again without them', ['message' => $e->getMessage()]);
+                $read(false);
             }
 
             if (! $whole->isComplete()) {
@@ -88,6 +102,8 @@ class ClaudeAssistant implements Assistant
                 model: $message->model,
                 inputTokens: $message->usage->inputTokens + (int) $message->usage->cacheReadInputTokens + (int) $message->usage->cacheCreationInputTokens,
                 outputTokens: $message->usage->outputTokens,
+                cacheReadTokens: (int) $message->usage->cacheReadInputTokens,
+                cacheWriteTokens: (int) $message->usage->cacheCreationInputTokens,
             );
         } catch (AssistantError $e) {
             throw $e;
@@ -99,21 +115,51 @@ class ClaudeAssistant implements Assistant
     }
 
     /**
-     * A question as Claude gets it: its files first, each under its name, then the question.
+     * Sends the conversation and gives back the answer as a stream of events.
+     *
+     * The beta call is used for two things. If the model declines a question for policy reasons,
+     * the API retries it on a fallback model instead of returning nothing. And with $titles, Claude
+     * sends short lines saying what it is working on while it thinks, so the wait is not silent.
+     *
+     * @param  list<array<string, mixed>>  $sent
+     * @return iterable<mixed>
+     */
+    private function stream(Client $client, string $system, array $sent, bool $titles): iterable
+    {
+        return $client->beta->messages->createStream(
+            maxTokens: config('assistant.max_tokens'),
+            messages: $sent,
+            model: config('assistant.model'),
+            system: $system,
+            outputConfig: ['effort' => config('assistant.effort')],
+            thinking: $titles ? ['type' => 'adaptive', 'display' => 'titles'] : ['type' => 'adaptive'],
+            // Lets the API reuse the earlier part of the conversation at a lower price.
+            cacheControl: ['type' => 'ephemeral'],
+            fallbacks: 'default',
+            betas: $titles ? ['server-side-fallback-2026-07-01', 'thinking-display-titles-2026-12-01'] : ['server-side-fallback-2026-07-01'],
+        );
+    }
+
+    /**
+     * A question as Claude gets it: the details of its case if a case folder came with it, its files, each under its name, then the question.
      * The array keys are the PHP SDK's (camelCase); it sends them on in the API's own form.
      *
-     * @param  array{role: string, content: string, files?: list<ChatFile>}  $message
+     * @param  array{role: string, content: string, files?: list<ChatFile>, context?: string}  $message
      * @return string|list<array<string, mixed>>
      */
     public static function content(array $message): string|array
     {
-        if (empty($message['files'])) {
+        if (empty($message['files']) && empty($message['context'])) {
             return $message['content'];
         }
 
         $blocks = [];
 
-        foreach ($message['files'] as $file) {
+        if (! empty($message['context'])) {
+            $blocks[] = ['type' => 'text', 'text' => $message['context']];
+        }
+
+        foreach ($message['files'] ?? [] as $file) {
             $data = $file->sentContents();
 
             if ($data === null) {

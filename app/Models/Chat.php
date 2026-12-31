@@ -62,7 +62,8 @@ class Chat extends Model
             $answer = $turn['answer'];
 
             if ($answer && $answer->error === null && $answer->content !== '') {
-                $history[] = ['role' => 'user', 'content' => $turn['question']->content, 'files' => $turn['question']->files->all()];
+                $history[] = ['role' => 'user', 'content' => $turn['question']->content, 'files' => $turn['question']->files->all()]
+                    + ($turn['question']->context === null ? [] : ['context' => $turn['question']->context]);
                 $history[] = ['role' => 'assistant', 'content' => $answer->content];
             }
         }

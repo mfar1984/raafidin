@@ -28,16 +28,17 @@ class ChatTest extends TestCase
     /**
      * Stands in for Claude: records what it was sent and answers as told.
      */
-    private function assistant(Reply|AssistantError $result, array $pieces = []): void
+    private function assistant(Reply|AssistantError $result, array $pieces = [], array $progress = []): void
     {
-        $this->app->instance(Assistant::class, new class($result, $pieces, $this->sent) implements Assistant
+        $this->app->instance(Assistant::class, new class($result, $pieces, $this->sent, $progress) implements Assistant
         {
-            public function __construct(private Reply|AssistantError $result, private array $pieces, private array &$sent) {}
+            public function __construct(private Reply|AssistantError $result, private array $pieces, private array &$sent, private array $progress = []) {}
 
-            public function answer(string $system, array $messages, callable $onText): Reply
+            public function answer(string $system, array $messages, callable $onText, ?callable $onProgress = null): Reply
             {
                 // Files are covered in ChatFilesTest; here only the words matter.
                 $this->sent = ['system' => $system, 'messages' => array_map(fn (array $m) => array_diff_key($m, ['files' => 1]), $messages)];
+                array_map($onProgress, $this->progress);
                 array_map($onText, $this->pieces);
 
                 return $this->result instanceof Reply ? $this->result : throw $this->result;
@@ -191,6 +192,69 @@ class ChatTest extends TestCase
         $this->actingAs($user)->getJson('/chats?q=resignation')
             ->assertJsonCount(1)
             ->assertJsonPath('0.title', 'Notice period for resignation');
+    }
+
+    public function test_what_the_assistant_is_working_on_is_sent_while_it_thinks(): void
+    {
+        $this->assistant(new Reply('Done.', 'end_turn'), ['Done.'], ['Reading the tenancy agreement.', null, 'Checking the notice period.']);
+
+        $events = $this->events($this->actingAs($this->user())->post('/chats/ask', ['text' => 'Q'])->streamedContent());
+
+        // A "still working" beat with no line is only sent after ten quiet seconds, so none shows here.
+        $this->assertSame(['start', 'thinking', 'thinking', 'text', 'done'], array_column($events, 'event'));
+        $this->assertSame('Reading the tenancy agreement.', $events[1]['data']['title']);
+        $this->assertSame('Checking the notice period.', $events[2]['data']['title']);
+    }
+
+    public function test_an_answer_shows_the_tokens_it_used_and_what_they_cost(): void
+    {
+        // 100,000 tokens read: 80,000 from the cache, 10,000 written to it, 10,000 plain. 2,000 written.
+        $this->assistant(new Reply('Answer.', 'end_turn', 'claude-opus-5-6', 100000, 2000, 80000, 10000), ['Answer.']);
+        $user = $this->user();
+
+        $events = $this->events($this->actingAs($user)->post('/chats/ask', ['text' => 'Q'])->streamedContent());
+
+        // (10,000 x $4 + 80,000 x $0.20 + 10,000 x $5 + 2,000 x $20) for a million tokens.
+        $this->assertSame(['input' => 100000, 'cached' => 80000, 'output' => 2000, 'usd' => 0.146, 'myr' => null], end($events)['data']['usage']);
+        $this->assertDatabaseHas('chat_messages', ['role' => 'assistant', 'cache_read_tokens' => 80000, 'cache_write_tokens' => 10000]);
+
+        config(['assistant.myr_rate' => 4.5]);
+        $this->getJson('/chats/'.Chat::firstOrFail()->id)->assertJsonPath('turns.0.usage.usd', 0.146)->assertJsonPath('turns.0.usage.myr', 0.657);
+    }
+
+    public function test_a_model_with_no_listed_price_shows_tokens_without_a_cost(): void
+    {
+        $this->assertSame(0.146, \App\Assistant\Cost::of(new Reply('A', 'end_turn', 'claude-opus-5-6-20270101', 100000, 2000, 80000, 10000)));
+        $this->assertNull(\App\Assistant\Cost::of(new Reply('A', 'end_turn', 'some-other-model', 100, 20)));
+
+        $this->assistant(new Reply('Answer.', 'end_turn', 'some-other-model', 100, 20), ['Answer.']);
+        $events = $this->events($this->actingAs($this->user())->post('/chats/ask', ['text' => 'Q'])->streamedContent());
+
+        $this->assertSame(['input' => 100, 'cached' => 0, 'output' => 20, 'usd' => null, 'myr' => null], end($events)['data']['usage']);
+    }
+
+    public function test_a_failed_answer_shows_no_usage(): void
+    {
+        $this->assistant(new AssistantError('Claude is busy right now. Ask again in a moment.'));
+        $events = $this->events($this->actingAs($this->user())->post('/chats/ask', ['text' => 'Q'])->streamedContent());
+
+        $this->assertNull(end($events)['data']['usage']);
+    }
+
+    public function test_a_change_sent_as_post_is_taken_as_what_it_names(): void
+    {
+        // Some hosts refuse PATCH, PUT and DELETE, so the screen sends POST and names the real method.
+        $user = $this->user();
+        $chat = Chat::create(['user_id' => $user->id, 'title' => 'Old title']);
+
+        $this->actingAs($user)->postJson('/chats/'.$chat->id, ['title' => 'By header'], ['X-HTTP-Method-Override' => 'PATCH'])->assertOk();
+        $this->assertSame('By header', $chat->fresh()->title);
+
+        $this->actingAs($user)->postJson('/chats/'.$chat->id, ['_method' => 'PATCH', 'title' => 'By field'])->assertOk();
+        $this->assertSame('By field', $chat->fresh()->title);
+
+        // A plain POST to the same address is still not a rename.
+        $this->actingAs($user)->postJson('/chats/'.$chat->id, ['title' => 'No'])->assertStatus(405);
     }
 
     public function test_a_chat_can_be_renamed(): void

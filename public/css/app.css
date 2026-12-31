@@ -906,3 +906,14 @@ body.can-panel .rail .toggle { visibility: visible; }
   padding: .7rem 1rem; background: var(--ink); color: var(--paper); border-radius: 10px; font-size: .92rem; line-height: 1.4; box-shadow: 0 6px 24px rgba(0, 0, 0, .25); }
 .turn-note p + p { margin-top: .4rem; }
 @media (max-width: 40rem) { .toast { bottom: 5.5rem; } }
+
+/* While an answer is worked out: the lines the assistant has sent about what it is doing, the latest beside the pulsing dot, and the time so far. */
+.thought { list-style: none; margin: 1.15rem 0 0; padding: 0 0 0 1.1rem; border-left: 1.5px solid var(--line); color: var(--muted); font-size: .88rem; line-height: 1.45; }
+.thought:empty { display: none; }
+.thought li + li { margin-top: .2rem; }
+.thought + .status { margin-top: .6rem; }
+.who.ai + .thought:empty + .status { margin-top: .75rem; }
+.status span { color: var(--ink-2); }
+.status time { margin-left: auto; font-variant-numeric: tabular-nums; font-size: .85rem; white-space: nowrap; }
+/* What an answer used, under it. */
+.usage { margin-top: 1.1rem; color: var(--muted); font-size: .8rem; line-height: 1.45; }

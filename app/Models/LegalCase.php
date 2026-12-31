@@ -36,6 +36,58 @@ class LegalCase extends Model
     }
 
     /**
+     * The case as Claude is told about it when its folder comes into a chat: who the firm acts for,
+     * in which role, and where the workflow stands. The documents alone do not say this.
+     */
+    public function brief(): string
+    {
+        $flow = $this->flow ?? [];
+        $lines = [
+            'Case details from the firm\'s register, for the case folder "'.$this->name.'". The firm entered these; they are not taken from the documents.',
+            'Case: '.$this->name,
+        ];
+
+        if ($this->client !== '') {
+            $lines[] = 'The firm acts for: '.$this->client;
+        }
+
+        $side = match ($flow['side'] ?? null) {
+            'applicant' => 'the side that brings the claim or application (plaintiff, petitioner, purchaser)',
+            'respondent' => 'the side that answers the claim or application (defendant, respondent, vendor)',
+            default => null,
+        };
+        $role = trim((string) ($flow['role'] ?? ''));
+
+        if ($role !== '' || $side) {
+            $lines[] = 'The client\'s role in this matter: '.($role !== '' && $side ? $role.', '.$side : ($role !== '' ? $role : $side));
+        }
+
+        if (! empty($flow['tpl'])) {
+            $lines[] = 'Workflow the case follows: '.implode(' + ', array_merge([$flow['tpl']], $flow['added'] ?? []));
+        }
+
+        if ($this->authority !== '') {
+            $lines[] = 'Court or authority: '.$this->authority;
+        }
+
+        if ($this->number !== '') {
+            $lines[] = 'Case number: '.$this->number;
+        }
+
+        $steps = array_values(array_filter($flow['steps'] ?? [], fn ($step) => empty($step['skipped'])));
+
+        if ($steps) {
+            $done = array_values(array_filter($steps, fn ($step) => ! empty($step['done'])));
+            $next = collect($steps)->first(fn ($step) => empty($step['done']));
+            $lines[] = 'Workflow progress: '.count($done).' '.(count($done) === 1 ? 'step' : 'steps').' marked done so far.'
+                .($done ? ' Last step marked done: '.end($done)['name'].'.' : '')
+                .($next ? ' First step not yet done: '.$next['name'].'.' : '');
+        }
+
+        return implode("\n", $lines);
+    }
+
+    /**
      * @return array<string, mixed>
      */
     public function summary(): array

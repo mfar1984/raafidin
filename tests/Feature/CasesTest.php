@@ -37,7 +37,7 @@ class CasesTest extends TestCase
         {
             public function __construct(private array &$sent) {}
 
-            public function answer(string $system, array $messages, callable $onText): Reply
+            public function answer(string $system, array $messages, callable $onText, ?callable $onProgress = null): Reply
             {
                 $this->sent = $messages;
 
@@ -255,6 +255,55 @@ class CasesTest extends TestCase
         $this->actingAs($asker)->get('/chats/files/'.$kept->id)->assertOk();
         $this->actingAs($asker)->deleteJson('/chats/files/'.$kept->id)->assertNotFound();
         $this->actingAs($this->user())->get('/chats/files/'.$kept->id)->assertNotFound();
+    }
+
+    public function test_the_case_details_go_to_the_assistant_with_the_folder(): void
+    {
+        $user = $this->user();
+        $this->assistant();
+        $id = $this->newCase($user, 'Sale of the house');
+        $this->addFile($user, $id, 'notice.txt', 'Notice of demand.');
+
+        $flow = ['tpl' => 'Litigasi Sivil - Defendan', 'role' => 'Defendan', 'side' => 'respondent', 'started' => '2026-12-31T02:00:00.000Z', 'judgment' => null, 'added' => [],
+            'steps' => [
+                ['id' => 1, 'name' => 'Conflict check', 'done' => '2026-12-31T03:00:00.000Z', 'skipped' => false, 'outcomes' => []],
+                ['id' => 2, 'name' => 'Not needed', 'done' => null, 'skipped' => true, 'outcomes' => []],
+                ['id' => 3, 'name' => 'File the defence', 'done' => null, 'skipped' => false, 'outcomes' => []],
+            ]];
+        $this->postJson('/cases/'.$id, ['_method' => 'PUT', 'number' => 'KCH-22NCvC-1/1-2027', 'flow' => json_encode($flow)])->assertOk();
+
+        $this->postJson('/chats/ask', ['text' => 'Understand the case.', 'case_ids' => [$id]])->assertOk()->streamedContent();
+
+        $told = $this->sent[0]['context'];
+        $this->assertStringContainsString('The firm acts for: Sample Client Sdn Bhd', $told);
+        $this->assertStringContainsString("The client's role in this matter: Defendan, the side that answers the claim", $told);
+        $this->assertStringContainsString('Workflow the case follows: Litigasi Sivil - Defendan', $told);
+        $this->assertStringContainsString('Case number: KCH-22NCvC-1/1-2027', $told);
+        $this->assertStringContainsString('1 step marked done so far. Last step marked done: Conflict check. First step not yet done: File the defence.', $told);
+
+        // Claude gets the details first, then the files, then the question.
+        $blocks = \App\Assistant\ClaudeAssistant::content($this->sent[0]);
+        $this->assertSame($told, $blocks[0]['text']);
+        $this->assertStringContainsString('Attached file: notice.txt', $blocks[1]['text']);
+        $this->assertSame('Understand the case.', $blocks[2]['text']);
+
+        // The same folder again: nothing new to say. After the role changes, the new details are sent.
+        $chat = Chat::firstOrFail();
+        $this->postJson('/chats/ask', ['text' => 'Again.', 'chat_id' => $chat->id, 'case_ids' => [$id]])->assertOk()->streamedContent();
+        $this->assertArrayNotHasKey('context', $this->sent[2]);
+
+        $flow['role'] = 'Plaintif';
+        $flow['side'] = 'applicant';
+        $this->postJson('/cases/'.$id, ['flow' => json_encode($flow)], ['X-HTTP-Method-Override' => 'PUT'])->assertOk();
+        $this->postJson('/chats/ask', ['text' => 'Now?', 'chat_id' => $chat->id, 'case_ids' => [$id]])->assertOk()->streamedContent();
+        $this->assertArrayHasKey('context', $this->sent[0]);
+        $this->assertStringContainsString("The client's role in this matter: Plaintif, the side that brings the claim", $this->sent[4]['context']);
+
+        // A case with no workflow says only what is known.
+        $bare = $this->newCase($user, 'Bare case');
+        $this->assertStringNotContainsString('role', LegalCase::find($bare)->brief());
+        $this->postJson('/cases/'.$bare, [], ['X-HTTP-Method-Override' => 'DELETE'])->assertOk();
+        $this->assertNull(LegalCase::find($bare));
     }
 
     public function test_a_folder_that_is_gone_or_too_big_is_refused(): void

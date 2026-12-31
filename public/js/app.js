@@ -184,6 +184,7 @@
       sendJson('PATCH', '/chats/' + c.id, { title: c.title }).catch(() => {
         c.title = old; renderPanel();
         if (current === c) titleInput.value = old;
+        toast('The new name could not be saved, so the chat keeps its old name. Check the connection, then try again.');
       });
     }
   });
@@ -318,7 +319,7 @@
   }
   /* Draws the answer of a turn: each paragraph with its sources beside it, then any document. */
   function paintAnswer(turn, t, live) {
-    $$('.blk.ans, .turn-note', turn).forEach(x => x.remove());
+    $$('.blk.ans, .turn-note, .usage', turn).forEach(x => x.remove());
     const a = readAnswer(t.answer, live), shown = {};
     const block = (html, full) => { const b = el('div', 'blk ans' + (full ? ' full' : '')); if (html != null) b.append(el('div', 'txt', html)); turn.append(b); return b; };
     a.parts.forEach(p => {
@@ -346,6 +347,7 @@
       blk.append(notes);
     }
     if (live) return a;
+    if (t.usage) turn.append(el('p', 'usage', esc(usageText(t.usage))));
     if (t.cut) turn.append(el('p', 'turn-note', 'The answer reached the length limit and stops here. Ask for the rest in a new question.'));
     if (t.error) { const p = el('p', 'turn-note is-error'); p.setAttribute('role', 'alert'); p.textContent = t.error; turn.append(p); }
     return a;
@@ -385,9 +387,11 @@
     if (!res.ok) throw new Error('HTTP ' + res.status);
     return res.json();
   }
+  /* Many hosts refuse PUT, PATCH and DELETE before they reach the app, so every change is sent as POST and names what it really is. */
   async function sendJson(method, url, body) {
-    const res = await fetch(url, { method: method, credentials: 'same-origin', body: JSON.stringify(body),
-      headers: { 'Accept': 'application/json', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrf } });
+    const headers = { 'Accept': 'application/json', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrf };
+    if (method !== 'POST') { headers['X-HTTP-Method-Override'] = method; body = Object.assign({ _method: method }, body); }
+    const res = await fetch(url, { method: 'POST', credentials: 'same-origin', body: JSON.stringify(body), headers: headers });
     if (signedOut(res)) { location.reload(); throw new Error('signed out'); }
     if (!res.ok) throw new Error('HTTP ' + res.status);
     return res.json();
@@ -419,7 +423,15 @@
     });
     return used;
   }
-  const turnOf = t => ({ id: t.id, text: t.text, used: usedOf(t.files), answer: t.answer || '', error: t.error || null, cut: !!t.cut });
+  const turnOf = t => ({ id: t.id, text: t.text, used: usedOf(t.files), answer: t.answer || '', error: t.error || null, cut: !!t.cut, usage: t.usage || null });
+  /* The tokens an answer used and what they cost, in a sentence. The cost is worked out on the server from the list price. */
+  const count = n => Number(n).toLocaleString('en-MY');
+  const money = v => v < 0.1 ? v.toFixed(4) : v.toFixed(2);
+  function usageText(u) {
+    return 'Tokens used: ' + count(u.input) + ' read' + (u.cached ? ' (' + count(u.cached) + ' of them reused from earlier in this chat, at a lower price)' : '') +
+      ', ' + count(u.output) + ' written.' +
+      (u.usd == null ? '' : ' Cost: about US$' + money(u.usd) + (u.myr == null ? '' : ' (RM ' + money(u.myr) + ')') + '.');
+  }
   async function loadChats() {
     try {
       const rows = await getJson('/chats');
@@ -458,12 +470,22 @@
     suggest([]);
 
     let turn = renderTurn(t, true);
-    const speaker = $('.who.ai', turn), status = el('div', 'status', '<i></i><span></span>');
-    status.lastChild.textContent = 'Reading the question';
+    const speaker = $('.who.ai', turn), status = el('div', 'status', '<i></i><span></span><time></time>');
+    const steps = el('ol', 'thought'); steps.setAttribute('aria-label', 'What the assistant has worked on so far');
+    const say = text => { status.children[1].textContent = text; };
+    const fileCount = t.used.reduce((n, a) => n + (a.type === 'folder' ? a.count : 1), 0);
+    say(fileCount ? 'Sending the question and ' + plural(fileCount, 'file') + ' to the assistant' : 'Reading the question');
     speaker.classList.add('is-working');
-    turn.append(status);
+    turn.append(steps, status);
     turn.scrollIntoView({ behavior: calm ? 'auto' : 'smooth', block: 'start' });
-    const slow = setTimeout(() => { status.lastChild.textContent = 'Working out the answer. A hard question can take a minute or more.'; }, 4000);
+    let titled = false;
+    const slow = setTimeout(() => { if (!titled) say(fileCount > 5 ? 'Reading the files and working out the answer. With this many files it can take several minutes.' : 'Working out the answer. A hard question can take a minute or more.'); }, 4000);
+    /* How long the wait has been, so a long silence does not look like a stall. */
+    const began = Date.now();
+    const clock = setInterval(() => {
+      const sec = Math.round((Date.now() - began) / 1000);
+      if (sec >= 5) status.lastChild.textContent = Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0');
+    }, 1000);
     let frame = 0, finished = false, sentBack = '';
     const paint = () => { frame = 0; if (current === chat) paintAnswer(turn, t, true); };
 
@@ -493,13 +515,20 @@
             }
             if (current === chat) titleInput.value = chat.title;
             renderPanel();
+          } else if (event === 'thinking') {
+            /* A short line from the assistant saying what it is working on. The earlier lines stay above it. */
+            if (t.answer || !data.title) return;
+            if (titled) { steps.append(el('li', '', esc(status.children[1].textContent))); while (steps.children.length > 8) steps.firstChild.remove(); }
+            titled = true; say(data.title);
+            if (current === chat && window.innerHeight + window.scrollY > document.body.scrollHeight - 160) status.scrollIntoView({ block: 'nearest' });
           } else if (event === 'text') {
-            if (!t.answer) { clearTimeout(slow); status.remove(); }
+            if (!t.answer) { clearTimeout(slow); clearInterval(clock); status.remove(); steps.remove(); }
             t.answer += data.text;
             if (!frame) frame = requestAnimationFrame(paint);
           } else if (event === 'done') {
             t.id = data.id; t.answer = data.answer; t.error = data.error; t.cut = data.cut; chat.long = data.long;
             if (data.files) t.used = usedOf(data.files);
+            t.usage = data.usage || null;
             finished = true;
           }
         });
@@ -509,8 +538,8 @@
       t.error = 'The server could not be reached. Check the connection, then ask again.';
     }
 
-    clearTimeout(slow); cancelAnimationFrame(frame);
-    status.remove(); speaker.classList.remove('is-working');
+    clearTimeout(slow); clearInterval(clock); cancelAnimationFrame(frame);
+    status.remove(); steps.remove(); speaker.classList.remove('is-working');
     busy = false;
     if (sentBack) {
       /* The server did not take the question: put it and its files back in the box, with the reason. */
@@ -589,7 +618,7 @@
   /* Takes an upload back off the server. A file that is already part of a chat stays with it. */
   function dropUpload(a) {
     a.removed = true;
-    if (a.id && !a.kept) fetch('/chats/files/' + a.id, { method: 'DELETE', credentials: 'same-origin', headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf } }).catch(() => {});
+    if (a.id && !a.kept) sendJson('DELETE', '/chats/files/' + a.id, {}).catch(() => {});
   }
   function renderAttached() {
     slot.innerHTML = '';

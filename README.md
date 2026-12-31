@@ -13,8 +13,9 @@ Built with Laravel on PHP 8.4 or newer, with MariaDB on the server. The pages ar
 
 - Files in a chat: PDF, Word (.docx), Excel (.xlsx), PowerPoint (.pptx), CSV, TXT, MD, PNG and JPG, by the + button, a paste or a drop. Up to 10 files a question; a PDF up to 30 MB, other files up to 10 MB. Files stay with their chat, can be opened again, and can be attached again after the earlier part of a chat is archived.
 
+- While Claude works on an answer, the chat shows short lines saying what it is working on, and how long it has been. Under each answer: the tokens it used and about what they cost.
 - Cases: a case is registered once and everyone who can sign in sees it. Its workflow (steps, due dates, outcomes, documents attached to a step) and its bundles of documents are saved a moment after each change.
-- Case folders (My knowledge base): every case has a folder of documents, kept on the server. The same file types and sizes as in a chat. "Import case folder" in the chat's + menu, or "Start a chat with this case", sends every document in the folder to Claude with the question.
+- Case folders (My knowledge base): every case has a folder of documents, kept on the server. The same file types and sizes as in a chat. "Import case folder" in the chat's + menu, or "Start a chat with this case", sends every document in the folder to Claude with the question, with the case details from the register: who the firm acts for, the client's role (for example defendant), the workflow and how far it has got.
 - Workflow templates and the working days (weekend and public holidays, in Settings) are saved for the whole firm.
 
 The answers come from Claude's own knowledge of Malaysian law and from the attached files, not from a legal database, so every source must be checked before it is relied on.
@@ -53,6 +54,12 @@ ASSISTANT_EFFORT=high
 Without a key, a question gets the reply "The assistant is not connected yet". To try the chat screen without a key, set `ASSISTANT_DRIVER=fake`: every question then gets one fixed sample reply. That setting is ignored when `APP_ENV=production`.
 
 What Claude is told (Malaysian law only, how to cite, the reply format) is in `app/Assistant/SystemPrompt.php`. The chat screen reads that format in `public/js/app.js`, so change the two together.
+
+## What an answer costs
+
+The line under each answer is worked out on the server from the tokens Claude reports and the list prices in `config/assistant.php` (`prices`). It is an estimate: the bill in the Claude Console is the record. Check the prices against https://claude.com/pricing when the model changes; a model with no price listed shows its tokens without a cost. To show ringgit as well, set `ASSISTANT_MYR_RATE` in `.env` to the ringgit for one US dollar, and update it when the rate moves.
+
+The lines about what Claude is working on are a beta feature of the Claude API (thinking titles). If the API refuses a request that asks for them, the question is asked again without them; `ASSISTANT_THINKING_TITLES=false` turns them off.
 
 ## Files
 
@@ -94,6 +101,8 @@ The web server must serve only the `public/` folder. If the domain points at the
 7. `php artisan config:cache && php artisan route:cache && php artisan view:cache`. Run this line again after every change to `.env` and after every `git pull`.
 8. In cPanel's MultiPHP INI Editor choose the domain and set `upload_max_filesize` and `post_max_size` to at least 32M, and `memory_limit` to at least 512M, so that large PDFs can be uploaded and sent. Do this after step 3: the editor saves its file in the document root, and PHP does not read one that sits above it.
 9. Add a cron job that runs every minute: `php /path/to/artisan schedule:run`. It deletes unused uploads each night.
+
+Many shared hosts refuse `PUT`, `PATCH` and `DELETE` requests with a 403 page before they reach the app. The screens therefore send every change as `POST` and name the real method in the `X-HTTP-Method-Override` header and a `_method` field, which Laravel reads.
 
 To update the server later: `git pull`, `composer install --no-dev --optimize-autoloader`, `php artisan migrate --force`, then the line in step 7.
 

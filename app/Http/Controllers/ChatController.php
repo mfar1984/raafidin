@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Assistant\Assistant;
 use App\Assistant\AssistantError;
+use App\Assistant\Cost;
 use App\Assistant\SystemPrompt;
 use App\Models\ActivityLog;
 use App\Models\Chat;
@@ -129,12 +130,15 @@ class ChatController extends Controller
 
         // Case folders bring every file in them that this part of the chat does not hold yet.
         $folderOf = [];
+        $briefs = [];
         foreach ($data['case_ids'] ?? [] as $caseId) {
             $case = LegalCase::find($caseId);
 
             if (! $case) {
                 throw ValidationException::withMessages(['text' => 'One of the case folders no longer exists. Remove it, then ask again.']);
             }
+
+            $briefs[] = $case->brief();
 
             foreach ($case->files()->reorder('id')->get() as $file) {
                 if (! $files->contains('id', $file->id) && ! $held->contains('id', $file->id)) {
@@ -163,9 +167,14 @@ class ChatController extends Controller
 
         $archived = $chat->archiveIfLong($limit);
         $history = $chat->history();
-        $history[] = ['role' => 'user', 'content' => $text, 'files' => $files->all()];
 
-        $question = $chat->messages()->create(['role' => 'user', 'content' => $text]);
+        // The details of each case go to Claude with its folder: once, and again only when they have changed.
+        $told = implode("\n\n", array_column($history, 'context'));
+        $context = implode("\n\n", array_filter($briefs, fn (string $brief) => ! str_contains($told, $brief))) ?: null;
+
+        $history[] = ['role' => 'user', 'content' => $text, 'files' => $files->all()] + ($context === null ? [] : ['context' => $context]);
+
+        $question = $chat->messages()->create(['role' => 'user', 'content' => $text, 'context' => $context]);
         $question->files()->attach($files->values()->mapWithKeys(fn (ChatFile $f, int $i) => [$f->id => ['position' => $i, 'folder' => $folderOf[$f->id] ?? null]])->all());
         $question->load('files');
         $chat->update(['asked_at' => now()]);
@@ -196,8 +205,22 @@ class ChatController extends Controller
                 'archived' => (bool) $archived,
             ]);
 
+            // What Claude says it is working on goes to the screen as it comes. Between those lines a small
+            // "still working" event goes out now and then, so the server and the browser keep the connection open.
+            $beat = microtime(true);
+            $progress = function (?string $line) use ($send, &$beat): void {
+                if ($line !== null) {
+                    $send('thinking', ['title' => mb_substr($line, 0, 300)]);
+                } elseif (microtime(true) - $beat < 10) {
+                    return;
+                } else {
+                    $send('wait', ['at' => time()]);
+                }
+                $beat = microtime(true);
+            };
+
             try {
-                $reply = $assistant->answer(SystemPrompt::text(), $history, fn (string $piece) => $send('text', ['text' => $piece]));
+                $reply = $assistant->answer(SystemPrompt::text(), $history, fn (string $piece) => $send('text', ['text' => $piece]), $progress);
 
                 $answer = $chat->messages()->create([
                     'role' => 'assistant',
@@ -206,6 +229,9 @@ class ChatController extends Controller
                     'model' => $reply->model,
                     'input_tokens' => $reply->inputTokens,
                     'output_tokens' => $reply->outputTokens,
+                    'cache_read_tokens' => $reply->cacheReadTokens,
+                    'cache_write_tokens' => $reply->cacheWriteTokens,
+                    'cost_usd' => Cost::of($reply),
                     'error' => $reply->failure(),
                 ]);
             } catch (AssistantError $e) {
@@ -241,6 +267,13 @@ class ChatController extends Controller
             'answer' => $answer?->content ?? '',
             'error' => $answer ? $answer->error : 'This question was not answered. Ask it again.',
             'cut' => in_array($answer?->stop_reason, ['max_tokens', 'model_context_window_exceeded'], true),
+            'usage' => $answer?->input_tokens === null ? null : [
+                'input' => (int) $answer->input_tokens,
+                'cached' => (int) $answer->cache_read_tokens,
+                'output' => (int) $answer->output_tokens,
+                'usd' => $answer->cost_usd === null ? null : (float) $answer->cost_usd,
+                'myr' => $answer->cost_usd === null || ! config('assistant.myr_rate') ? null : round((float) $answer->cost_usd * config('assistant.myr_rate'), 4),
+            ],
         ];
     }
 }

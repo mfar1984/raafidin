@@ -13,6 +13,9 @@ final readonly class Reply
         public ?string $model = null,
         public ?int $inputTokens = null,
         public ?int $outputTokens = null,
+        // Of the input tokens, those read from the cache and those written to it. They are priced differently.
+        public ?int $cacheReadTokens = null,
+        public ?int $cacheWriteTokens = null,
     ) {}
 
     /**

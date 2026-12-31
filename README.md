@@ -73,15 +73,27 @@ php artisan test
 
 ## Putting it on the server (cPanel)
 
-Not done yet; these are the steps planned.
+The web server must serve only the `public/` folder. If the domain points at the project folder itself, the home page answers 404 Not Found, the app is only reachable under `/public/`, and the PHP files in `vendor/` can be run from the web.
 
 1. Create a MariaDB database and user in cPanel.
-2. Clone this repository outside `public_html`, and point the domain's document root at its `public/` folder.
-3. `composer install --no-dev --optimize-autoloader`
-4. Copy `.env.example` to `.env`, then set `APP_ENV=production`, `APP_DEBUG=false`, `APP_URL`, `DB_CONNECTION=mariadb`, the database lines and `ANTHROPIC_API_KEY`. Run `php artisan key:generate`.
-5. `php artisan migrate --force`, then `php artisan user:create`.
-6. `php artisan config:cache && php artisan route:cache && php artisan view:cache`
-7. In cPanel's MultiPHP INI Editor set `upload_max_filesize` and `post_max_size` to at least 32M, and `memory_limit` to at least 512M, so that large PDFs can be uploaded and sent.
-8. Add a cron job that runs every minute: `php /path/to/artisan schedule:run`. It deletes unused uploads each night.
+2. Clone this repository into a folder in the home directory, for example the folder cPanel made for the domain.
+3. In cPanel open Domains, choose Manage beside the domain, and set its document root to the `public` folder inside the project, for example `portal.example.com/public`. Do this before the site is used.
+4. `composer install --no-dev --optimize-autoloader`. The tests need the development packages, so run them on your own computer, not on the server.
+5. Copy `.env.example` to `.env`, then set `APP_ENV=production`, `APP_DEBUG=false`, `APP_URL` (the full `https://` address), `DB_CONNECTION=mariadb`, the database lines and `ANTHROPIC_API_KEY`. Run `php artisan key:generate`. Never leave `APP_DEBUG=true` on the server: an error page would then show the settings.
+6. `php artisan migrate --force`, then `php artisan user:create name@firm.com`.
+7. `php artisan config:cache && php artisan route:cache && php artisan view:cache`. Run this line again after every change to `.env` and after every `git pull`.
+8. In cPanel's MultiPHP INI Editor choose the domain and set `upload_max_filesize` and `post_max_size` to at least 32M, and `memory_limit` to at least 512M, so that large PDFs can be uploaded and sent. Do this after step 3: the editor saves its file in the document root, and PHP does not read one that sits above it.
+9. Add a cron job that runs every minute: `php /path/to/artisan schedule:run`. It deletes unused uploads each night.
+
+To update the server later: `git pull`, `composer install --no-dev --optimize-autoloader`, `php artisan migrate --force`, then the line in step 7.
+
+If the host does not allow the document root to be changed, add these lines at the top of the `.htaccess` in the project folder, above the lines cPanel wrote there. They send every request into `public/`. This has not been tried on a live host.
+
+```apache
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteRule ^(.*)$ public/$1 [L]
+</IfModule>
+```
 
 The `.env` file holds the database password and, later, the Claude API key. It is never committed.

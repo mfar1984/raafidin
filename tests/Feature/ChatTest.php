@@ -36,7 +36,8 @@ class ChatTest extends TestCase
 
             public function answer(string $system, array $messages, callable $onText): Reply
             {
-                $this->sent = ['system' => $system, 'messages' => $messages];
+                // Files are covered in ChatFilesTest; here only the words matter.
+                $this->sent = ['system' => $system, 'messages' => array_map(fn (array $m) => array_diff_key($m, ['files' => 1]), $messages)];
                 array_map($onText, $this->pieces);
 
                 return $this->result instanceof Reply ? $this->result : throw $this->result;

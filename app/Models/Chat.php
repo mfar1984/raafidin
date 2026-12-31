@@ -52,17 +52,17 @@ class Chat extends Model
      * and only the turns that were answered in full. Always the stored text,
      * unchanged, so the same history is sent every time.
      *
-     * @return list<array{role: string, content: string}>
+     * @return list<array{role: string, content: string, files?: list<ChatFile>}>
      */
     public function history(): array
     {
         $history = [];
 
-        foreach (static::turns($this->messages()->where('part', 0)->get()) as $turn) {
+        foreach (static::turns($this->messages()->where('part', 0)->with('files')->get()) as $turn) {
             $answer = $turn['answer'];
 
             if ($answer && $answer->error === null && $answer->content !== '') {
-                $history[] = ['role' => 'user', 'content' => $turn['question']->content];
+                $history[] = ['role' => 'user', 'content' => $turn['question']->content, 'files' => $turn['question']->files->all()];
                 $history[] = ['role' => 'assistant', 'content' => $answer->content];
             }
         }
@@ -71,14 +71,36 @@ class Chat extends Model
     }
 
     /**
+     * True when the last answer shows the current part has grown past the limit,
+     * so the next question will start a new part.
+     */
+    public function isLong(int $limit): bool
+    {
+        $last = $this->messages()->where('part', 0)->where('role', 'assistant')->whereNotNull('input_tokens')->latest('id')->first();
+
+        return $last !== null && $last->input_tokens + $last->output_tokens > $limit;
+    }
+
+    /**
+     * The size of the files Claude is sent with the current part, in bytes.
+     * A file attached to two questions is sent twice, so it counts twice.
+     */
+    public function sentBytes(): int
+    {
+        return (int) ChatFile::query()
+            ->join('chat_file_chat_message as link', 'link.chat_file_id', '=', 'chat_files.id')
+            ->join('chat_messages as m', 'm.id', '=', 'link.chat_message_id')
+            ->where('m.chat_id', $this->id)->where('m.part', 0)
+            ->sum('chat_files.sent_size');
+    }
+
+    /**
      * Archives the current part when the last answer shows the chat has grown past the limit.
      * Returns the number of the new archived part, or null when nothing was archived.
      */
     public function archiveIfLong(int $limit): ?int
     {
-        $last = $this->messages()->where('part', 0)->where('role', 'assistant')->whereNotNull('input_tokens')->latest('id')->first();
-
-        if (! $last || $last->input_tokens + $last->output_tokens <= $limit) {
+        if (! $this->isLong($limit)) {
             return null;
         }
 

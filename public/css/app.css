@@ -160,6 +160,11 @@ main { margin-left: var(--rail); min-height: 100vh; container-type: inline-size;
 .composer.is-drop .drop-hint { display: grid; }
 .attached span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .attached button { background: none; border: 0; padding: .2rem .35rem; color: var(--muted); font-size: 1rem; line-height: 1; }
+a.attached { color: inherit; text-decoration: none; }
+a.attached:hover { border-color: var(--ink); }
+.attached.is-busy { color: var(--muted); border-style: dashed; }
+.file-link { color: var(--ink); text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; }
+.file-link:hover { text-decoration-color: var(--ink); }
 .q-attached { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .6rem; }
 .q-attached .attached { padding-right: .6rem; }
 

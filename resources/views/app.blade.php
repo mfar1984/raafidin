@@ -10,7 +10,9 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Literata:opsz,wght@7..72,600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="{{ asset('css/app.css') }}?v={{ filemtime(public_path('css/app.css')) }}">
 </head>
-<body data-user="{{ auth()->user()->email }}" data-idle="{{ config('firm.idle_minutes') }}">
+<body data-user="{{ auth()->user()->email }}" data-idle="{{ config('firm.idle_minutes') }}"
+  data-file-types="{{ implode(',', config('assistant.files.types')) }}" data-files-max="{{ config('assistant.files.per_question') }}"
+  data-pdf-mb="{{ config('assistant.files.pdf_mb') }}" data-other-mb="{{ config('assistant.files.other_mb') }}">
 
 <form id="logout-form" method="post" action="{{ route('logout') }}" hidden>
   @csrf
@@ -66,7 +68,7 @@
     <div class="page">
       <div>
         <h1 class="home-title">Ask a question about Malaysian law</h1>
-        <p class="lede">Answers come from Claude’s knowledge of Malaysian Acts and court decisions. The source is named beside every point, so you can check it.</p>
+        <p class="lede">Answers come from Claude’s knowledge of Malaysian Acts and court decisions, and from the files you attach. The source is named beside every point, so you can check it.</p>
 
         <div id="slot-home">
           <form class="composer" id="composer" autocomplete="off">
@@ -76,10 +78,10 @@
             <textarea id="q" rows="1" placeholder="Type your question"></textarea>
             <div class="drop-hint" aria-hidden="true">Drop files here to attach them</div>
             <div class="composer-bar">
-              <button type="button" class="icon-btn" id="attach" aria-label="Add files or import from my knowledge base" aria-expanded="false" aria-controls="attach-menu">
+              <button type="button" class="icon-btn" id="attach" aria-label="Attach files" aria-expanded="false" aria-controls="attach-menu">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
               </button>
-              <input type="file" id="file" multiple hidden accept=".pdf,.docx,.xlsx,.xls,.pptx,.ppt,.csv,.txt,.md,.png,.jpg,.jpeg">
+              <input type="file" id="file" multiple hidden accept=".pdf,.docx,.xlsx,.pptx,.csv,.txt,.md,.png,.jpg,.jpeg">
               <button type="button" class="scope" id="scope" aria-expanded="false" aria-controls="scope-pop">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
                 Malaysian law only
@@ -95,6 +97,7 @@
                 <li>Federal Acts and subsidiary legislation</li>
                 <li>State enactments and ordinances, including Sabah and Sarawak</li>
                 <li>Decisions of Malaysian courts and the Industrial Court</li>
+                <li>Files you attach to the chat</li>
               </ul>
               <p class="pop-foot">It declines questions on the law of other countries.</p>
             </div>

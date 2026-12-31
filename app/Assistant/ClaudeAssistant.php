@@ -8,6 +8,8 @@ use Anthropic\Client;
 use Anthropic\Core\Exceptions\APIConnectionException;
 use Anthropic\Core\Exceptions\APIStatusException;
 use Anthropic\Core\Exceptions\AuthenticationException;
+use Anthropic\Core\Exceptions\BadRequestException;
+use Anthropic\Core\Exceptions\ContentTooLargeException;
 use Anthropic\Core\Exceptions\InternalServerException;
 use Anthropic\Core\Exceptions\OverloadedException;
 use Anthropic\Core\Exceptions\PaymentRequiredException;
@@ -15,6 +17,7 @@ use Anthropic\Core\Exceptions\PermissionDeniedException;
 use Anthropic\Core\Exceptions\RateLimitException;
 use Anthropic\Core\Exceptions\ServiceUnavailableException;
 use Anthropic\Lib\Streaming\MessageAccumulator;
+use App\Models\ChatFile;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
@@ -34,13 +37,16 @@ class ClaudeAssistant implements Assistant
         $text = '';
 
         try {
+            // A chat with large files makes a large request.
+            @ini_set('memory_limit', '1024M');
+
             $client = new Client(apiKey: $key, requestOptions: ['timeout' => 900.0, 'maxRetries' => 2]);
 
             // The beta call is used for one thing: if the model declines a question for policy
             // reasons, the API retries it on a fallback model instead of returning nothing.
             $stream = $client->beta->messages->createStream(
                 maxTokens: config('assistant.max_tokens'),
-                messages: $messages,
+                messages: array_map(fn (array $m) => ['role' => $m['role'], 'content' => self::content($m)], $messages),
                 model: config('assistant.model'),
                 system: $system,
                 outputConfig: ['effort' => config('assistant.effort')],
@@ -92,8 +98,61 @@ class ClaudeAssistant implements Assistant
         }
     }
 
+    /**
+     * A question as Claude gets it: its files first, each under its name, then the question.
+     * The array keys are the PHP SDK's (camelCase); it sends them on in the API's own form.
+     *
+     * @param  array{role: string, content: string, files?: list<ChatFile>}  $message
+     * @return string|list<array<string, mixed>>
+     */
+    public static function content(array $message): string|array
+    {
+        if (empty($message['files'])) {
+            return $message['content'];
+        }
+
+        $blocks = [];
+
+        foreach ($message['files'] as $file) {
+            $data = $file->sentContents();
+
+            if ($data === null) {
+                $blocks[] = ['type' => 'text', 'text' => 'The attached file "'.$file->name.'" is no longer on the server and could not be read.'];
+            } elseif ($file->kind === 'pdf') {
+                $blocks[] = ['type' => 'document', 'title' => $file->name, 'source' => ['type' => 'base64', 'mediaType' => 'application/pdf', 'data' => base64_encode($data)]];
+            } elseif ($file->kind === 'image') {
+                $blocks[] = ['type' => 'text', 'text' => 'Attached picture: '.$file->name];
+                $blocks[] = ['type' => 'image', 'source' => ['type' => 'base64', 'mediaType' => $file->sent_mime, 'data' => base64_encode($data)]];
+            } else {
+                $blocks[] = ['type' => 'text', 'text' => 'Attached file: '.$file->name."\n\n".$data."\n\nEnd of attached file: ".$file->name];
+            }
+        }
+
+        $blocks[] = ['type' => 'text', 'text' => $message['content']];
+
+        return $blocks;
+    }
+
     private function explain(Throwable $e): string
     {
+        $said = strtolower($e->getMessage());
+
+        if ($e instanceof ContentTooLargeException || str_contains($said, 'request_too_large')) {
+            return 'The files in this chat are too large to send together. Start a new chat and attach fewer or smaller files.';
+        }
+
+        if ($e instanceof BadRequestException) {
+            if (str_contains($said, 'prompt is too long') || str_contains($said, 'context window')) {
+                return 'This chat and its files are longer than Claude can read at once. Start a new chat and attach fewer pages.';
+            }
+            if (str_contains($said, 'pdf') || str_contains($said, 'document')) {
+                return 'Claude could not read one of the PDF files. It may be damaged, protected, or have more than '.config('assistant.files.pdf_pages').' pages across the chat. Start a new chat and attach a smaller or re-saved PDF.';
+            }
+            if (str_contains($said, 'image')) {
+                return 'Claude could not read one of the pictures. Save it again as JPG or PNG, then attach it in a new chat.';
+            }
+        }
+
         if ($e instanceof APIStatusException && str_contains(strtolower($e->getMessage()), 'credit balance')) {
             return 'The Claude account has no credit left. Add credit in the Claude Console, then ask again.';
         }

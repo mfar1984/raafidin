@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\ChatController;
+use App\Http\Controllers\ChatFileController;
 use Illuminate\Support\Facades\Route;
 
 Route::middleware('guest')->group(function () {
@@ -18,6 +19,9 @@ Route::middleware('auth')->group(function () {
 
     Route::get('/chats', [ChatController::class, 'index']);
     Route::post('/chats/ask', [ChatController::class, 'ask']);
+    Route::post('/chats/files', [ChatFileController::class, 'store']);
+    Route::get('/chats/files/{file}', [ChatFileController::class, 'show'])->whereNumber('file');
+    Route::delete('/chats/files/{file}', [ChatFileController::class, 'destroy'])->whereNumber('file');
     Route::get('/chats/{chat}', [ChatController::class, 'show'])->whereNumber('chat');
     Route::patch('/chats/{chat}', [ChatController::class, 'update'])->whereNumber('chat');
 

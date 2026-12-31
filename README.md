@@ -11,7 +11,9 @@ Built with Laravel on PHP 8.4 or newer, with MariaDB on the server. The pages ar
 - Sign-ins and sign-outs are written to the `activity_logs` table.
 - Chat: a question goes from the server to Claude, the answer appears as it is written, and every chat is saved. Answers name their sources beside each paragraph, documents can be copied or downloaded as Word files, chats can be renamed and searched, and a very long chat archives its earlier part.
 
-Not in the chat yet: attaching files and case folders. The answers come from Claude's own knowledge of Malaysian law, not from a legal database, so every source must be checked before it is relied on.
+- Files in a chat: PDF, Word (.docx), Excel (.xlsx), PowerPoint (.pptx), CSV, TXT, MD, PNG and JPG, by the + button, a paste or a drop. Up to 10 files a question; a PDF up to 30 MB, other files up to 10 MB. Files stay with their chat, can be opened again, and can be attached again after the earlier part of a chat is archived.
+
+Not in the chat yet: importing case folders from the knowledge base. The answers come from Claude's own knowledge of Malaysian law and from the attached files, not from a legal database, so every source must be checked before it is relied on.
 
 Everything else behind the sign-in page (cases, workflows, bundles, knowledge base, settings) is still the design preview: it runs in the browser with sample data and saves nothing. Each part moves to the server as it is built. The original static prototype is kept in `design/`.
 
@@ -42,6 +44,16 @@ Without a key, a question gets the reply "The assistant is not connected yet". T
 
 What Claude is told (Malaysian law only, how to cite, the reply format) is in `app/Assistant/SystemPrompt.php`. The chat screen reads that format in `public/js/app.js`, so change the two together.
 
+## Files
+
+Uploads are kept in `storage/app/private/chat-files/`, outside the web root; a file is served only to the person who uploaded it. Back this folder up with the database. It is not in git.
+
+Claude reads PDFs and pictures as they are. Word, Excel and PowerPoint files are read into text on the server first (`app/Files/OfficeText.php`), so pictures inside them are not seen, and paragraph numbers that Word adds by itself are missing from the text. For a document where layout or numbering matters, attach a PDF. Old `.doc`, `.xls` and `.ppt` files and password-protected PDFs are refused.
+
+Every file in the current part of a chat is sent to Claude again with each follow-up question, and counts towards the cost each time. The limits are in `config/assistant.php`: 40 MB of files per part of a chat, 600 PDF pages, and a chat archives its earlier part after 400,000 tokens.
+
+Uploads that were never sent with a question are deleted after a day by `php artisan files:prune`, which the scheduler runs nightly.
+
 ## People who can sign in
 
 There is no sign-up page and no "forgot password" link. Accounts are managed from the server:
@@ -69,5 +81,7 @@ Not done yet; these are the steps planned.
 4. Copy `.env.example` to `.env`, then set `APP_ENV=production`, `APP_DEBUG=false`, `APP_URL`, `DB_CONNECTION=mariadb`, the database lines and `ANTHROPIC_API_KEY`. Run `php artisan key:generate`.
 5. `php artisan migrate --force`, then `php artisan user:create`.
 6. `php artisan config:cache && php artisan route:cache && php artisan view:cache`
+7. In cPanel's MultiPHP INI Editor set `upload_max_filesize` and `post_max_size` to at least 32M, and `memory_limit` to at least 512M, so that large PDFs can be uploaded and sent.
+8. Add a cron job that runs every minute: `php /path/to/artisan schedule:run`. It deletes unused uploads each night.
 
 The `.env` file holds the database password and, later, the Claude API key. It is never committed.

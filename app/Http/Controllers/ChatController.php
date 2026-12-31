@@ -7,10 +7,12 @@ use App\Assistant\AssistantError;
 use App\Assistant\SystemPrompt;
 use App\Models\ActivityLog;
 use App\Models\Chat;
+use App\Models\ChatFile;
 use App\Models\ChatMessage;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ChatController extends Controller
@@ -31,6 +33,7 @@ class ChatController extends Controller
             ->withCount([
                 'messages as questions' => fn ($m) => $m->where('role', 'user'),
                 'messages as archived' => fn ($m) => $m->where('role', 'user')->where('part', '>', 0),
+                'messages as files' => fn ($m) => $m->join('chat_file_chat_message as link', 'link.chat_message_id', '=', 'chat_messages.id'),
             ])
             ->orderByDesc('asked_at')->orderByDesc('id')
             ->limit(500)
@@ -42,6 +45,7 @@ class ChatController extends Controller
             'at' => $chat->asked_at?->toIso8601String(),
             'questions' => $chat->questions,
             'archived' => $chat->archived > 0,
+            'files' => $chat->files,
         ]));
     }
 
@@ -52,7 +56,7 @@ class ChatController extends Controller
     {
         $this->mine($request, $chat);
 
-        $parts = $chat->messages()->get()->toBase()->groupBy('part');
+        $parts = $chat->messages()->with('files')->get()->toBase()->groupBy('part');
         $turns = fn ($messages) => array_map(fn ($turn) => $this->turn($turn['question'], $turn['answer']), Chat::turns($messages));
 
         return response()->json([
@@ -60,6 +64,8 @@ class ChatController extends Controller
             'title' => $chat->title,
             'at' => $chat->asked_at?->toIso8601String(),
             'turns' => $turns($parts->get(0, collect())),
+            // True when the next question will start a new part, with the earlier questions and files archived.
+            'long' => $chat->isLong(config('assistant.archive_after_tokens')),
             'archive' => $parts->except(0)->sortKeys()->map(fn ($messages) => [
                 'at' => $messages->first()->archived_at?->toIso8601String(),
                 'turns' => $turns($messages),
@@ -89,25 +95,52 @@ class ChatController extends Controller
         $data = $request->validate([
             'text' => ['required', 'string', 'max:'.config('assistant.question_max_chars')],
             'chat_id' => ['nullable', 'integer'],
+            'file_ids' => ['nullable', 'array', 'max:'.config('assistant.files.per_question')],
+            'file_ids.*' => ['integer', 'distinct'],
+        ], [
+            'file_ids.max' => 'A question takes up to :max files. Remove some, then ask again.',
         ]);
 
         $user = $request->user();
         $text = trim($data['text']);
+        $limit = config('assistant.archive_after_tokens');
+        $chat = null;
 
         if (! empty($data['chat_id'])) {
             $chat = Chat::findOrFail($data['chat_id']);
             $this->mine($request, $chat);
-        } else {
-            $chat = Chat::create(['user_id' => $user->id, 'title' => Str::limit($text, 70, '…')]);
         }
 
-        $archived = $chat->archiveIfLong(config('assistant.archive_after_tokens'));
+        // The files, in the order they were attached. Only the person's own files can be used.
+        $ids = $data['file_ids'] ?? [];
+        $files = ChatFile::where('user_id', $user->id)->whereIn('id', $ids)->get()->sortBy(fn (ChatFile $f) => array_search($f->id, $ids))->values();
+
+        if ($files->count() !== count($ids)) {
+            throw ValidationException::withMessages(['text' => 'One of the files is no longer on the server. Remove it, attach it again, then ask.']);
+        }
+
+        // Every file in this part of the chat goes to Claude again with each question, so their total is capped.
+        $carried = $chat && ! $chat->isLong($limit) ? $chat->sentBytes() : 0;
+        $cap = config('assistant.files.chat_mb');
+
+        if ($files->isNotEmpty() && $carried + $files->sum('sent_size') > $cap * 1024 * 1024) {
+            throw ValidationException::withMessages(['text' => 'The files in this chat would add up to more than '.$cap.' MB, which is the most that can be read together. Remove a file, or start a new chat for it.']);
+        }
+
+        $chat ??= Chat::create(['user_id' => $user->id, 'title' => Str::limit($text, 70, '…')]);
+
+        $archived = $chat->archiveIfLong($limit);
         $history = $chat->history();
-        $history[] = ['role' => 'user', 'content' => $text];
+        $history[] = ['role' => 'user', 'content' => $text, 'files' => $files->all()];
 
         $question = $chat->messages()->create(['role' => 'user', 'content' => $text]);
+        $question->files()->attach($files->values()->mapWithKeys(fn (ChatFile $f, int $i) => [$f->id => ['position' => $i]])->all());
+        $question->setRelation('files', $files);
         $chat->update(['asked_at' => now()]);
         ActivityLog::record('Chat', 'Asked a question', $chat->title, $user);
+        if ($files->isNotEmpty()) {
+            ActivityLog::record('Files', 'Attached '.$files->count().' '.Str::plural('file', $files->count()).' to a question', $chat->title, $user);
+        }
         if ($archived) {
             ActivityLog::record('Chat', 'Archived the earlier part of a chat', $chat->title, $user);
         }
@@ -147,7 +180,7 @@ class ChatController extends Controller
                 $answer = $chat->messages()->create(['role' => 'assistant', 'content' => $e->partial, 'error' => $e->getMessage()]);
             }
 
-            $send('done', $this->turn($question, $answer));
+            $send('done', $this->turn($question, $answer) + ['long' => $chat->isLong(config('assistant.archive_after_tokens'))]);
         }, 200, [
             'Content-Type' => 'text/event-stream; charset=utf-8',
             'Cache-Control' => 'no-cache, no-store',
@@ -164,13 +197,14 @@ class ChatController extends Controller
     }
 
     /**
-     * @return array{id: int, text: string, answer: string, error: ?string, cut: bool}
+     * @return array{id: int, text: string, files: list<array>, answer: string, error: ?string, cut: bool}
      */
     private function turn(ChatMessage $question, ?ChatMessage $answer): array
     {
         return [
             'id' => $question->id,
             'text' => $question->content,
+            'files' => $question->files->map->summary()->all(),
             'answer' => $answer?->content ?? '',
             'error' => $answer ? $answer->error : 'This question was not answered. Ask it again.',
             'cut' => in_array($answer?->stop_reason, ['max_tokens', 'model_context_window_exceeded'], true),

@@ -40,7 +40,16 @@ TEXT;
 
     public function answer(string $system, array $messages, callable $onText): Reply
     {
-        foreach (mb_str_split(self::SAMPLE, 24) as $piece) {
+        // Names the files that arrived, so attaching can be tried without a key.
+        $names = [];
+        foreach ($messages as $message) {
+            foreach ($message['files'] ?? [] as $file) {
+                $names[] = $file->name.' ('.$file->kind.')';
+            }
+        }
+        $text = ($names ? 'Files that reached the assistant in this chat: '.implode(', ', $names).".\n\n" : '').self::SAMPLE;
+
+        foreach (mb_str_split($text, 24) as $piece) {
             $onText($piece);
 
             if (! app()->runningUnitTests()) {
@@ -48,6 +57,6 @@ TEXT;
             }
         }
 
-        return new Reply(self::SAMPLE, 'end_turn', 'sample', 1200, 300);
+        return new Reply($text, 'end_turn', 'sample', 1200, 300);
     }
 }

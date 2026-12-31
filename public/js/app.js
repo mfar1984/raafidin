@@ -49,10 +49,11 @@
   /* A long chat is split: its earlier part is archived, kept with the chat, and can be opened again. */
   const allTurns = c => (c.archive || []).reduce((list, part) => list.concat(part.turns), []).concat(c.turns);
   function chatFiles(c) {
-    const seen = [], out = [];
+    const out = [];
     const take = (turns, part) => turns.forEach(t => t.used.forEach(a => {
-      if (a.type !== 'upload' || seen.includes(a.name)) return;
-      seen.push(a.name); out.push({ a: a, part: part });
+      if (a.type !== 'upload') return;
+      const had = out.find(x => x.a.id === a.id);
+      if (had) had.part = part; else out.push({ a: a, part: part });
     }));
     (c.archive || []).forEach((part, i) => take(part.turns, 'Archived part ' + (i + 1)));
     take(c.turns, 'Current part');
@@ -111,6 +112,21 @@
     input.focus();
   }
 
+  /* Fetches the questions, answers and files of a chat the first time they are needed. */
+  async function loadChat(c) {
+    if (c.loaded) return;
+    const d = await getJson('/chats/' + c.id);
+    c.turns = d.turns.map(turnOf);
+    c.archive = d.archive.map(p => ({ at: new Date(p.at), turns: p.turns.map(turnOf) }));
+    c.long = d.long;
+    c.loaded = true;
+  }
+  /* Says, under the last answer, that the next question will start a new part. */
+  function longNote(c) {
+    $$('.long-note', thread).forEach(x => x.remove());
+    if (c.long) thread.append(el('p', 'turn-note long-note', 'This chat has grown long. Your next question starts a new part: the earlier questions and their files are archived, kept for reading but no longer sent to Claude. To keep using a file, attach it again from Files.'));
+  }
+
   /* Resume: put a past chat back on screen, ready for the next question. */
   async function openChat(c) {
     current = c;
@@ -121,12 +137,7 @@
     show('chat');
     if (!c.loaded) {
       thread.append(el('p', 'thread-wait', 'Opening the chat…'));
-      try {
-        const d = await getJson('/chats/' + c.id);
-        c.turns = d.turns.map(turnOf);
-        c.archive = d.archive.map(p => ({ at: new Date(p.at), turns: p.turns.map(turnOf) }));
-        c.loaded = true;
-      } catch (err) {
+      try { await loadChat(c); } catch (err) {
         if (current === c) thread.innerHTML = '<p class="thread-wait">This chat could not be opened. Check the connection, then open it again.</p>';
         return;
       }
@@ -137,6 +148,7 @@
     c.turns.forEach(t => renderTurn(t));
     const last = c.turns[c.turns.length - 1];
     if (last && !busy) suggest(readAnswer(last.answer).next);
+    longNote(c);
     syncChatFiles();
     window.scrollTo(0, document.documentElement.scrollHeight);
     input.focus({ preventScroll: true });
@@ -296,7 +308,7 @@
   }
   function noteEl(src, n) {
     const note = el('div', 'note'); note.dataset.n = n; note.tabIndex = 0;
-    note.innerHTML = '<span class="num">' + esc(n) + '</span><div><p class="cite">' + esc(src.cite) + '</p>' + (src.kind ? '<p class="kind">' + esc(src.kind) + '</p>' : '') + '</div>' +
+    note.innerHTML = '<span class="num">' + esc(n) + '</span><div><p class="cite">' + esc(src.cite) + '</p>' + (src.kind ? '<p class="kind' + (src.kind === 'Your file' ? ' yours' : '') + '">' + esc(src.kind) + '</p>' : '') + '</div>' +
       (src.sum ? '<div class="more"><p class="sum">' + esc(src.sum) + '</p></div>' : '');
     return note;
   }
@@ -386,11 +398,12 @@
       }
     }
   }
-  const turnOf = t => ({ id: t.id, text: t.text, used: [], answer: t.answer || '', error: t.error || null, cut: !!t.cut });
+  const fileOf = f => ({ type: 'upload', id: f.id, name: f.name, size: sizeOf(f.size), added: new Date(f.added), thumb: f.kind === 'image' ? '/chats/files/' + f.id : '', kept: true });
+  const turnOf = t => ({ id: t.id, text: t.text, used: (t.files || []).map(fileOf), answer: t.answer || '', error: t.error || null, cut: !!t.cut });
   async function loadChats() {
     try {
       const rows = await getJson('/chats');
-      rows.forEach(r => chats.push({ id: r.id, title: r.title, at: new Date(r.at), turns: [], archive: [], loaded: false, questions: r.questions, archived: r.archived }));
+      rows.forEach(r => chats.push({ id: r.id, title: r.title, at: new Date(r.at), turns: [], archive: [], loaded: false, questions: r.questions, archived: r.archived, files: r.files }));
     } catch (err) {
       $('#panel-list').innerHTML = '<p class="p-empty">Your chats could not be loaded. Check the connection, then reload the page.</p>';
       return;
@@ -401,10 +414,12 @@
   let busy = false;
   async function ask(text) {
     text = text.trim();
-    if (!text || busy) return;
+    if (!text || busy || attachments.some(a => a.busy)) return;
     busy = true;
+    const used = attachments.filter(a => a.id);
+    const fresh = !current;
     if (!current) {
-      current = { id: null, title: text.length > 70 ? text.slice(0, 69).trimEnd() + '…' : text, turns: [], archive: [], loaded: true, questions: 0 };
+      current = { id: null, title: text.length > 70 ? text.slice(0, 69).trimEnd() + '…' : text, turns: [], archive: [], loaded: true, questions: 0, files: 0 };
       thread.innerHTML = '';
     } else {
       chats.splice(chats.indexOf(current), 1);
@@ -413,13 +428,13 @@
     chat.at = new Date();
     chats.unshift(chat);
     titleInput.value = chat.title;
-    const t = { text: text, used: [], answer: '', error: null, cut: false };
+    const t = { text: text, used: used.map(a => Object.assign({}, a, { kept: true })), answer: '', error: null, cut: false };
     chat.turns.push(t);
     chat.questions++;
     logEvent('Chat', 'Asked a question', chat.title);
     syncChatFiles();
     show('chat');
-    input.value = ''; sync(); clearAttached(); renderPanel();
+    input.value = ''; clearAttached(true); sync(); renderPanel();
     suggest([]);
 
     let turn = renderTurn(t, true);
@@ -429,15 +444,16 @@
     turn.append(status);
     turn.scrollIntoView({ behavior: calm ? 'auto' : 'smooth', block: 'start' });
     const slow = setTimeout(() => { status.lastChild.textContent = 'Working out the answer. A hard question can take a minute or more.'; }, 4000);
-    let frame = 0, finished = false;
+    let frame = 0, finished = false, sentBack = '';
     const paint = () => { frame = 0; if (current === chat) paintAnswer(turn, t, true); };
 
     try {
-      const res = await fetch('/chats/ask', { method: 'POST', credentials: 'same-origin', body: JSON.stringify({ text: text, chat_id: chat.id }),
+      const res = await fetch('/chats/ask', { method: 'POST', credentials: 'same-origin', body: JSON.stringify({ text: text, chat_id: chat.id, file_ids: used.map(a => a.id) }),
         headers: { 'Accept': 'application/json, text/event-stream', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrf } });
       if (res.status === 422) {
         const bad = await res.json();
-        t.error = ((bad.errors || {}).text || [])[0] || 'The question could not be sent. Shorten it, then ask again.';
+        const errs = bad.errors || {};
+        sentBack = (errs.text || errs.file_ids || [])[0] || 'The question could not be sent. Shorten it, then ask again.';
         finished = true;
       } else if (signedOut(res) || !(res.headers.get('content-type') || '').includes('text/event-stream')) {
         if (res.ok || signedOut(res)) { location.reload(); return; }
@@ -448,6 +464,7 @@
           if (event === 'start') {
             chat.id = data.chat.id; chat.title = data.chat.title;
             if (data.archived) {
+              chat.long = false;
               /* The chat had grown long: the earlier questions are now an archived part. */
               chat.archive.push({ at: new Date(), turns: chat.turns.splice(0, chat.turns.length - 1) });
               chat.archived = true;
@@ -461,7 +478,7 @@
             t.answer += data.text;
             if (!frame) frame = requestAnimationFrame(paint);
           } else if (event === 'done') {
-            t.id = data.id; t.answer = data.answer; t.error = data.error; t.cut = data.cut;
+            t.id = data.id; t.answer = data.answer; t.error = data.error; t.cut = data.cut; chat.long = data.long;
             finished = true;
           }
         });
@@ -473,17 +490,30 @@
 
     clearTimeout(slow); cancelAnimationFrame(frame);
     status.remove(); speaker.classList.remove('is-working');
+    busy = false;
+    if (sentBack) {
+      /* The server did not take the question: put it and its files back in the box, with the reason. */
+      chat.turns.pop(); chat.questions--; turn.remove();
+      if (fresh) { chats.splice(chats.indexOf(chat), 1); if (current === chat) { current = null; show('home'); } }
+      renderPanel();
+      attachments = used; renderAttached(); setNote([sentBack]);
+      input.value = text; sync(); input.focus();
+      return;
+    }
+    chat.files += used.length;
     if (current === chat) {
       if (!turn.isConnected) turn = renderTurn(t, true);
       suggest(paintAnswer(turn, t, false).next);
+      longNote(chat);
+      syncChatFiles();
     }
-    busy = false; sync();
+    sync();
   }
 
   composer.addEventListener('submit', e => { e.preventDefault(); ask(input.value); });
   input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); ask(input.value); } });
   function sync() {
-    send.disabled = busy || !input.value.trim();
+    send.disabled = busy || !input.value.trim() || attachments.some(a => a.busy);
     input.style.height = 'auto';
     input.style.height = Math.min(input.scrollHeight, 192) + 'px';
   }
@@ -521,10 +551,13 @@
 
   /* ---------- Attachments: chips above the question ---------- */
   const file = $('#file'), slot = $('#attached-slot');
+  /* A file of a question that was asked opens in a new tab; one still waiting to be sent can be removed. */
   function chipEl(a, onRemove) {
-    const chip = el('span', 'attached', a.thumb ? '' : svg(a.type === 'folder' ? ICON.folder : ICON.doc));
+    const open = !onRemove && a.id;
+    const chip = el(open ? 'a' : 'span', 'attached' + (a.busy ? ' is-busy' : ''), a.thumb ? '' : svg(a.type === 'folder' ? ICON.folder : ICON.doc));
+    if (open) { chip.href = '/chats/files/' + a.id; chip.target = '_blank'; chip.rel = 'noopener'; chip.title = 'Open ' + a.name; }
     if (a.thumb) { const im = el('img'); im.src = a.thumb; im.alt = ''; chip.append(im); }
-    const name = el('span'); name.textContent = a.type === 'folder' ? a.name + ', ' + plural(a.count, 'file') : a.name;
+    const name = el('span'); name.textContent = a.busy ? 'Uploading ' + a.name + '…' : a.type === 'folder' ? a.name + ', ' + plural(a.count, 'file') : a.name;
     chip.append(name);
     if (onRemove) {
       const x = el('button'); x.type = 'button'; x.textContent = '×'; x.setAttribute('aria-label', 'Remove ' + a.name);
@@ -532,44 +565,79 @@
     }
     return chip;
   }
+  /* Takes an upload back off the server. A file that is already part of a chat stays with it. */
+  function dropUpload(a) {
+    a.removed = true;
+    if (a.id && !a.kept) fetch('/chats/files/' + a.id, { method: 'DELETE', credentials: 'same-origin', headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf } }).catch(() => {});
+  }
   function renderAttached() {
     slot.innerHTML = '';
-    attachments.forEach((a, i) => slot.append(chipEl(a, () => { attachments.splice(i, 1); renderAttached(); })));
+    attachments.forEach(a => slot.append(chipEl(a, () => { attachments.splice(attachments.indexOf(a), 1); dropUpload(a); renderAttached(); sync(); })));
   }
   function addAttachment(a) {
     if (!attachments.some(x => x.type === a.type && x.name === a.name)) attachments.push(a);
-    renderAttached();
+    renderAttached(); sync();
   }
-  function clearAttached() { attachments = []; renderAttached(); file.value = ''; attachNote.hidden = true; }
+  /* sent = the files went with a question, so they stay on the server. */
+  function clearAttached(sent) {
+    if (!sent) attachments.forEach(dropUpload);
+    attachments = []; renderAttached(); file.value = ''; setNote([]);
+  }
 
-  /* Files reach a question three ways: the + button, a paste, or a drop. The same limits apply to each. */
-  const TYPES = ['pdf', 'docx', 'xlsx', 'xls', 'pptx', 'ppt', 'csv', 'txt', 'md', 'png', 'jpg', 'jpeg'];
-  const MAX_FILES = 10, MB = 1048576;
+  /* Files reach a question three ways: the + button, a paste, or a drop. The same limits apply to each,
+     and the server checks them again. Each file is uploaded at once, so it is ready when the question is sent. */
+  const set = document.body.dataset;
+  const TYPES = (set.fileTypes || '').split(',');
+  const MAX_FILES = +set.filesMax || 10, MB = 1048576;
+  const PDF_MB = +set.pdfMb || 30, OTHER_MB = +set.otherMb || 10;
+  const LIMITS = 'A PDF can be up to ' + PDF_MB + ' MB, other files up to ' + OTHER_MB + ' MB.';
+  const KINDS = 'Attach PDF, Word (.docx), Excel (.xlsx), PowerPoint (.pptx), CSV, TXT, MD, PNG or JPG files.';
   const attachNote = $('#attach-note');
+  let notes = [];
+  function setNote(list) { notes = list; attachNote.textContent = notes.join(' '); attachNote.hidden = !notes.length; }
   let pasted = 0;
   function attachFiles(list) {
-    const wrongType = [], tooBig = []; let overCount = false;
+    const wrongType = [], tooBig = [], msg = []; let overCount = false;
     Array.from(list).forEach(f => {
       const ext = (f.name.includes('.') ? f.name.split('.').pop() : '').toLowerCase();
       const isImage = /^image\/(png|jpeg)$/.test(f.type);
       const name = isImage && /^image\.\w+$/i.test(f.name) ? 'Pasted image ' + (++pasted) + '.' + ext : f.name;
       if (!TYPES.includes(ext)) wrongType.push(f.name);
-      else if (f.size > (ext === 'pdf' ? 30 : 5) * MB) tooBig.push(f.name);
+      else if (f.size > (ext === 'pdf' ? PDF_MB : OTHER_MB) * MB) tooBig.push(f.name);
+      else if (attachments.some(a => a.type === 'upload' && a.name === name)) msg.push('“' + name + '” is already attached.');
       else if (attachments.filter(a => a.type === 'upload').length >= MAX_FILES) overCount = true;
-      else addAttachment({ type: 'upload', name: name, size: sizeOf(f.size), added: new Date(), thumb: isImage ? URL.createObjectURL(f) : '' });
+      else upload(f, name, isImage);
     });
     const quote = names => names.map(n => '“' + n + '”').join(', ');
-    const msg = [];
-    if (wrongType.length) msg.push('Not added: ' + quote(wrongType) + '. Attach PDF, Word, Excel, PowerPoint, CSV, TXT, MD, PNG or JPG files.');
-    if (tooBig.length) msg.push('Not added: ' + quote(tooBig) + '. A PDF can be up to 30 MB, other files up to 5 MB.');
+    if (wrongType.length) msg.push('Not added: ' + quote(wrongType) + '. ' + KINDS);
+    if (tooBig.length) msg.push('Not added: ' + quote(tooBig) + '. ' + LIMITS);
     if (overCount) msg.push('A question takes up to ' + MAX_FILES + ' files, so the rest were left out.');
-    attachNote.textContent = msg.join(' ');
-    attachNote.hidden = !msg.length;
+    setNote(msg);
+  }
+  async function upload(f, name, isImage) {
+    const a = { type: 'upload', name: name, size: sizeOf(f.size), added: new Date(), thumb: isImage ? URL.createObjectURL(f) : '', busy: true };
+    attachments.push(a); renderAttached(); sync();
+    const body = new FormData(); body.append('file', f, name);
+    let problem = '';
+    try {
+      const res = await fetch('/chats/files', { method: 'POST', credentials: 'same-origin', body: body, headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf } });
+      if (signedOut(res)) { location.reload(); return; }
+      if (res.status === 201) a.id = (await res.json()).id;
+      else if (res.status === 422) problem = (((await res.json()).errors || {}).file || [])[0] || '“' + name + '” was not added.';
+      else if (res.status === 413) problem = '“' + name + '” was not added. It is larger than the server accepts.';
+      else problem = '“' + name + '” was not added: the server had a problem (error ' + res.status + '). Try again.';
+    } catch (err) {
+      problem = '“' + name + '” was not added: the server could not be reached. Check the connection, then try again.';
+    }
+    a.busy = false;
+    if (a.removed) { dropUpload(a); return; }
+    if (problem) { attachments.splice(attachments.indexOf(a), 1); setNote(notes.concat(problem)); }
+    else logEvent('Files', 'Uploaded a file', name);
+    renderAttached(); sync();
   }
   file.addEventListener('change', () => { attachFiles(file.files); file.value = ''; });
 
-  /* Files are not sent to Claude yet, so attaching is switched off until that part is built. */
-  const canAttach = () => false;
+  const canAttach = () => !views.home.hidden || !views.chat.hidden;
   const hasFiles = e => !!e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files');
   document.addEventListener('paste', e => {
     const data = e.clipboardData;
@@ -610,31 +678,15 @@
     return b;
   }
   function menuHead(text) { const p = el('p', 'menu-head'); p.textContent = text; return p; }
-  function openMenu(panel) {
+  function openMenu() {
     menu.innerHTML = '';
-    const back = () => menuItem(ICON.back, 'Back', '', () => openMenu('main'));
-    const done = a => { addAttachment(a); closeMenu(); input.focus(); };
-    const filled = cases.filter(c => c.files.length);
-    if (panel === 'docs') {
-      menu.append(back());
-      filled.forEach(c => {
-        menu.append(menuHead(c.name));
-        c.files.forEach(d => menu.append(menuItem(ICON.doc, d.name, '', () => done({ type: 'doc', name: d.name }))));
-      });
-    } else {
-      menu.append(menuItem(ICON.upload, 'Upload new files', '', () => { closeMenu(); file.click(); }));
-      menu.append(el('hr'), menuHead('From my knowledge base, no upload needed'));
-      menu.append(menuItem(ICON.folder, 'Import case folder', plural(filled.length, 'case'), () => { closeMenu(); openPicker(); }));
-      menu.append(menuItem(ICON.doc, 'Import documents', '', () => openMenu('docs')));
-      menu.append(el('p', 'menu-foot', 'Up to ' + MAX_FILES + ' files a question. A PDF can be up to 30 MB, other files up to 5 MB. You can also paste an image or drop files onto the box.'));
-    }
-    if (panel !== 'main' && !filled.length) menu.append(el('p', 'menu-empty', 'No case files yet. Add them in My knowledge base first.'));
+    menu.append(menuItem(ICON.upload, 'Upload files', '', () => { closeMenu(); file.click(); }));
+    menu.append(el('p', 'menu-foot', 'PDF, Word, Excel, PowerPoint, CSV, text, PNG or JPG. Up to ' + MAX_FILES + ' files a question. ' + LIMITS + ' You can also paste a picture or drop files onto the box.'));
     menu.hidden = false; attachBtn.setAttribute('aria-expanded', 'true');
     $('button', menu).focus();
   }
   function closeMenu() { menu.hidden = true; attachBtn.setAttribute('aria-expanded', 'false'); }
-  attachBtn.hidden = true;
-  attachBtn.addEventListener('click', e => { e.stopPropagation(); closeScope(); if (menu.hidden) openMenu('main'); else closeMenu(); });
+  attachBtn.addEventListener('click', e => { e.stopPropagation(); closeScope(); if (menu.hidden) openMenu(); else closeMenu(); });
   document.addEventListener('click', e => { if (!menu.hidden && !menu.contains(e.target)) closeMenu(); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !menu.hidden) { closeMenu(); attachBtn.focus(); } });
 
@@ -676,7 +728,8 @@
         (files.length ? fileTable(files, false) : '<p class="empty">This chat has no files.</p>');
       return;
     }
-    const withFiles = chats.filter(k => chatFiles(k).length);
+    const fileCount = k => k.loaded ? chatFiles(k).length : k.files;
+    const withFiles = chats.filter(k => k.id && fileCount(k));
     kbView = { name: 'list' };
     kbBody.innerHTML =
       '<h1 class="view-title">My knowledge base</h1>' +
@@ -692,8 +745,8 @@
       '<p class="kb-hint">Every image and file pasted or uploaded in a chat is kept in that chat’s folder. Open the chat to use them again.</p>' +
       (withFiles.length
         ? '<table class="tbl"><thead><tr><th>Chat</th><th>Files</th><th class="opt">Last updated</th></tr></thead><tbody>' +
-          withFiles.map(k => '<tr><td><button type="button" class="link" data-chatfolder="' + k.id + '">' + esc(k.title) + '</button><span class="row-sub">' + plural(allTurns(k).length, 'question') + ((k.archive || []).length ? ', earlier part archived' : '') + '</span></td>' +
-            '<td class="tight">' + chatFiles(k).length + '</td><td class="tight opt">' + relDay(k.at) + '</td></tr>').join('') +
+          withFiles.map(k => '<tr><td><button type="button" class="link" data-chatfolder="' + k.id + '">' + esc(k.title) + '</button><span class="row-sub">' + plural(k.questions, 'question') + (k.archived ? ', earlier part archived' : '') + '</span></td>' +
+            '<td class="tight">' + fileCount(k) + '</td><td class="tight opt">' + relDay(k.at) + '</td></tr>').join('') +
           '</tbody></table>'
         : '<p class="empty">Nothing yet. Paste an image or drop a file into a chat, and its folder appears here.</p>');
   }
@@ -715,7 +768,15 @@
     const open = e.target.closest('[data-case]');
     if (open) { kbView = { name: 'case', id: +open.dataset.case }; renderKb(); window.scrollTo(0, 0); return; }
     const folder = e.target.closest('[data-chatfolder]');
-    if (folder) { kbView = { name: 'chat', id: +folder.dataset.chatfolder }; renderKb(); window.scrollTo(0, 0); return; }
+    if (folder) {
+      const id = +folder.dataset.chatfolder, c = chats.find(x => x.id === id);
+      kbView = { name: 'chat', id: id }; window.scrollTo(0, 0);
+      if (!c || c.loaded) { renderKb(); return; }
+      kbBody.innerHTML = '<p class="thread-wait">Opening the folder…</p>';
+      const still = () => kbView.name === 'chat' && kbView.id === id;
+      loadChat(c).then(() => { if (still()) renderKb(); }, () => { if (still()) kbBody.innerHTML = '<p class="thread-wait">The folder could not be opened. Check the connection, then try again.</p>'; });
+      return;
+    }
     const act = e.target.closest('[data-act]'); if (!act) return;
     const a = act.dataset.act, c = cases.find(x => x.id === kbView.id);
     if (a === 'back') { kbView = { name: 'list' }; renderKb(); }
@@ -919,7 +980,7 @@
   /* ---------- Files of a chat: listed in the chat and in its folder, ready to attach again ---------- */
   function fileTable(files, canAttach) {
     return '<table class="tbl"><thead><tr><th>File</th><th class="opt">Added</th><th class="opt">Size</th><th>Part of the chat</th>' + (canAttach ? '<th></th>' : '') + '</tr></thead><tbody>' +
-      files.map((f, i) => '<tr><td>' + (f.a.thumb ? '<img src="' + f.a.thumb + '" alt="">' : '') + esc(f.a.name) + '</td>' +
+      files.map((f, i) => '<tr><td>' + (f.a.thumb ? '<img src="' + f.a.thumb + '" alt="">' : '') + '<a class="file-link" href="/chats/files/' + f.a.id + '" target="_blank" rel="noopener">' + esc(f.a.name) + '</a></td>' +
         '<td class="tight opt">' + (f.a.added ? relDay(f.a.added) : '') + '</td><td class="tight opt">' + esc(f.a.size || '') + '</td><td class="tight">' + f.part + '</td>' +
         (canAttach ? '<td class="tight"><button type="button" class="btn" data-again="' + i + '">Attach again</button></td>' : '') + '</tr>').join('') +
       '</tbody></table>';

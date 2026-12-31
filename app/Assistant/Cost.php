@@ -13,6 +13,10 @@ class Cost
      */
     public static function of(Reply $reply): ?float
     {
+        if ($reply->costUsd !== null) {
+            return $reply->costUsd;
+        }
+
         $price = self::price($reply->model);
 
         if (! $price || $reply->inputTokens === null || $reply->outputTokens === null) {

@@ -36,6 +36,7 @@ Route::middleware(['auth', 'role:active'])->group(function () {
     Route::get('/chats/{chat}', [ChatController::class, 'show'])->whereNumber('chat');
     Route::patch('/chats/{chat}', [ChatController::class, 'update'])->whereNumber('chat');
     Route::delete('/chats/{chat}', [ChatController::class, 'destroy'])->whereNumber('chat');
+    Route::post('/chats/{chat}/turns/{question}/undo', [ChatController::class, 'undoWorkflow'])->whereNumber(['chat', 'question']);
 
     Route::get('/cases', [CaseController::class, 'index']);
     Route::post('/cases', [CaseController::class, 'store']);

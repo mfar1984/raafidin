@@ -16,6 +16,10 @@ final readonly class Reply
         // Of the input tokens, those read from the cache and those written to it. They are priced differently.
         public ?int $cacheReadTokens = null,
         public ?int $cacheWriteTokens = null,
+        // An answer that used tools is written in several requests. The token counts above are then the sum of them all,
+        // $costUsd is what they cost together, and $contextTokens is how much of the conversation the last one held.
+        public ?float $costUsd = null,
+        public ?int $contextTokens = null,
     ) {}
 
     /**

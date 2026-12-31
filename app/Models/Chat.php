@@ -79,7 +79,24 @@ class Chat extends Model
     {
         $last = $this->messages()->where('part', 0)->where('role', 'assistant')->whereNotNull('input_tokens')->latest('id')->first();
 
-        return $last !== null && $last->input_tokens + $last->output_tokens > $limit;
+        // An answer written in several requests counted the conversation several times; context_tokens is its size once.
+        return $last !== null && ($last->context_tokens ?? $last->input_tokens + $last->output_tokens) > $limit;
+    }
+
+    /**
+     * The cases whose folders were brought into the current part of the chat.
+     *
+     * @return list<int>
+     */
+    public function caseIds(): array
+    {
+        return ChatFile::query()
+            ->join('chat_file_chat_message as link', 'link.chat_file_id', '=', 'chat_files.id')
+            ->join('chat_messages as m', 'm.id', '=', 'link.chat_message_id')
+            ->where('m.chat_id', $this->id)->where('m.part', 0)
+            ->whereNotNull('link.folder')->whereNotNull('chat_files.legal_case_id')
+            ->distinct()->orderBy('chat_files.legal_case_id')->pluck('chat_files.legal_case_id')
+            ->map(fn ($id) => (int) $id)->all();
     }
 
     /**

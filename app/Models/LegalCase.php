@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\Workflow;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -108,6 +109,18 @@ class LegalCase extends Model
             $lines[] = 'Workflow progress: '.count($done).' '.(count($done) === 1 ? 'step' : 'steps').' marked done so far.'
                 .($done ? ' Last step marked done: '.end($done)['name'].'.' : '')
                 .($next ? ' First step not yet done: '.$next['name'].'.' : '');
+        }
+
+        // Every step with its id, and the folder's files by name: what the assistant needs to change the workflow when asked.
+        $lines[] = 'Case id: '.$this->id;
+        $listed = Workflow::listing($flow);
+        $lines[] = $listed
+            ? "Workflow steps, in order. Each line is [step id] stage > step, then where the step stands:\n".implode("\n", $listed)
+            : 'Workflow steps: none yet.';
+
+        $names = $this->files()->reorder('id')->pluck('name')->all();
+        if ($names) {
+            $lines[] = 'Files in the case folder, by name: '.implode('; ', $names);
         }
 
         return implode("\n", $lines);

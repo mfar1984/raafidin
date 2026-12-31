@@ -20,6 +20,7 @@ Built with Laravel on PHP 8.4 or newer, with MariaDB on the server. The pages ar
 - While Claude works on an answer, the chat shows short lines saying what it is working on, and how long it has been. Under each answer: the tokens it used and about what they cost.
 - Cases: a case is registered once and everyone who can sign in sees it. Its workflow (steps, due dates, outcomes, documents attached to a step) and its bundles of documents are saved a moment after each change.
 - Case folders (My knowledge base): every case has a folder of documents, kept on the server. The same file types and sizes as in a chat. "Import case folder" in the chat's + menu, or "Start a chat with this case", sends every document in the folder to Claude with the question, with the case details from the register: who the firm acts for, the client's role (for example defendant), the workflow and how far it has got.
+- The assistant can change a case's workflow when it is asked to, in a chat that holds the case folder ("Ask the assistant" on the case's Workflow tab starts one with the question written). It adds, changes and deletes steps, links documents from the case folder to their steps, and marks a step done when a document shows it happened. Each change is saved at once, written to the log under the name of the person who asked, and listed under the answer, where "Undo" puts the workflow back as it was.
 - Workflow templates and the working days (weekend and public holidays, in Settings) are saved for the whole firm.
 - A bundle of documents downloads as one PDF: cover and index, then every document in order, with the page number at the foot of each page. The cover and index alone download as a Word file.
 - A chat can be deleted by the person who owns it, with the files uploaded only to it.
@@ -30,6 +31,9 @@ Limits to know about:
 
 - The bundle PDF is put together in the browser from PDFs and pictures (PNG, JPG). A Word or Excel file must be saved as a PDF first, and a PDF locked with a password stops the bundle with a message naming it.
 - Interface language: with "Bahasa Malaysia" chosen (Settings, General), `public/js/lang-ms.js` turns the English wording into Malay as each screen is drawn. Wording added to the screens later needs an entry in that file, or it shows in English. Questions, Claude's answers, names people typed, the downloaded log and the built-in workflow templates are left as they are.
+- What the assistant puts in a workflow (steps, time limits, which document belongs where, what is marked done) is its reading of the documents and of Malaysian procedure. It is not checked against a legal database, so a lawyer must read the list of changes under the answer. It cannot record a judgment (that step is marked on the Case screen), and it changes only the cases whose folders are in the chat.
+- "Undo" under an answer works until someone changes that workflow again. After that the steps are corrected on the Case screen. A change made on the Case screen while the assistant is still writing can be lost, or can undo the assistant's change: wait for the answer to finish.
+- An answer that changes a workflow is written in several requests to Claude (one more for each round of changes), so it costs more than a plain answer. The line under the answer and the monthly total count all of them.
 - "Week starts on" (Settings, General) is saved but nothing on the screens uses it yet: there is no calendar screen.
 - If two people change the same case, or the same Settings tab, at the same moment, the last save wins.
 

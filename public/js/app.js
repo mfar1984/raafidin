@@ -13,7 +13,8 @@
     upload: '<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/>',
     back: '<path d="m14 6-6 6 6 6"/>',
     user: '<circle cx="12" cy="8" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/>',
-    chev: '<path d="m6 9 6 6 6-6"/>'
+    chev: '<path d="m6 9 6 6 6-6"/>',
+    flow: '<path d="M10 6h10M10 12h10M10 18h10"/><path d="m3.5 6 1.3 1.3L7.2 5M3.5 12l1.3 1.3L7.2 11M3.5 18l1.3 1.3L7.2 17"/>'
   };
   const boot = JSON.parse(document.getElementById('boot').textContent);
   const me = boot.user;
@@ -356,6 +357,7 @@
       blk.append(notes);
     }
     if (live) return a;
+    (t.changes || []).forEach(ch => block(null, true).append(changesEl(t, ch)));
     if (t.usage) turn.append(el('p', 'usage', esc(usageText(t.usage))));
     if (t.cut) turn.append(el('p', 'turn-note', 'The answer reached the length limit and stops here. Ask for the rest in a new question.'));
     if (t.error) { const p = el('p', 'turn-note is-error'); p.setAttribute('role', 'alert'); p.textContent = t.error; turn.append(p); }
@@ -450,7 +452,7 @@
     });
     return used;
   }
-  const turnOf = t => ({ id: t.id, text: t.text, used: usedOf(t.files), answer: t.answer || '', error: t.error || null, cut: !!t.cut, usage: t.usage || null });
+  const turnOf = t => ({ id: t.id, text: t.text, used: usedOf(t.files), answer: t.answer || '', error: t.error || null, cut: !!t.cut, usage: t.usage || null, changes: t.changes || null });
   /* The tokens an answer used and what they cost, in a sentence. The cost is worked out on the server from the list price. */
   const count = n => Number(n).toLocaleString('en-MY');
   const money = v => v < 0.1 ? v.toFixed(4) : v.toFixed(2);
@@ -514,9 +516,17 @@
       if (sec >= 5) status.lastChild.textContent = Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0');
     }, 1000);
     let frame = 0, finished = false, sentBack = '';
-    const paint = () => { frame = 0; if (current === chat) paintAnswer(turn, t, true); };
+    const paint = () => { frame = 0; if (current === chat) { paintAnswer(turn, t, true); if (status.isConnected) turn.append(steps, status); } };
+    /* A new line of what the assistant is doing; the earlier lines stay above it. */
+    const note = line => {
+      if (titled) { steps.append(el('li', '', esc(status.children[1].textContent))); while (steps.children.length > 8) steps.firstChild.remove(); }
+      titled = true; say(line);
+      if (current === chat && window.innerHeight + window.scrollY > document.body.scrollHeight - 160) status.scrollIntoView({ block: 'nearest' });
+    };
 
     try {
+      /* The assistant may change a case's workflow, so what this screen has not saved yet goes first. */
+      await Promise.all(cases.filter(c => c.timer).map(saveCase));
       const res = await fetch('/chats/ask', { method: 'POST', credentials: 'same-origin', body: JSON.stringify({ text: text, chat_id: chat.id, file_ids: used.map(a => a.id), case_ids: folders.map(a => a.caseId) }),
         headers: { 'Accept': 'application/json, text/event-stream', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrf } });
       if (res.status === 422) {
@@ -543,19 +553,26 @@
             if (current === chat) titleInput.value = chat.title;
             renderPanel();
           } else if (event === 'thinking') {
-            /* A short line from the assistant saying what it is working on. The earlier lines stay above it. */
-            if (t.answer || !data.title) return;
-            if (titled) { steps.append(el('li', '', esc(status.children[1].textContent))); while (steps.children.length > 8) steps.firstChild.remove(); }
-            titled = true; say(data.title);
-            if (current === chat && window.innerHeight + window.scrollY > document.body.scrollHeight - 160) status.scrollIntoView({ block: 'nearest' });
+            /* A short line from the assistant saying what it is working on. Once the answer is being written
+               these are shown only while it has stopped writing to change a workflow. */
+            if (!data.title || (t.answer && !status.isConnected)) return;
+            note(data.title);
+          } else if (event === 'workflow') {
+            /* The assistant changed a case's workflow: the case as it now stands, or one line saying what was changed. */
+            if (data.cases) { takeCases(data.cases); return; }
+            if (!data.line) return;
+            if (!status.isConnected) { steps.innerHTML = ''; titled = false; turn.append(steps, status); }
+            note('Workflow: ' + data.line);
           } else if (event === 'text') {
-            if (!t.answer) { clearTimeout(slow); clearInterval(clock); status.remove(); steps.remove(); }
+            clearTimeout(slow);
+            if (status.isConnected) { status.remove(); steps.remove(); }
             t.answer += data.text;
             if (!frame) frame = requestAnimationFrame(paint);
           } else if (event === 'done') {
             t.id = data.id; t.answer = data.answer; t.error = data.error; t.cut = data.cut; chat.long = data.long;
             if (data.files) t.used = usedOf(data.files);
             t.usage = data.usage || null;
+            t.changes = data.changes || null;
             finished = true;
           }
         });
@@ -601,6 +618,7 @@
     const o = e.target.closest('[data-chat]');
     if (o) { const c = chats.find(x => x.id === +o.dataset.chat); if (c && c !== current) openChat(c); else if (c) show('chat'); return; }
     const d = e.target.closest('[data-d]'); if (d) { draftAction(d); return; }
+    const w = e.target.closest('[data-w]'); if (w) { workflowAction(w); return; }
     const r = e.target.closest('.ref');
     if (r) {
       const note = $('.note[data-n="' + r.dataset.n + '"]', r.closest('.turn'));
@@ -1059,6 +1077,46 @@
       flash(btn, 'Downloaded');
       logEvent('Chat', 'Downloaded a draft', d.title);
     }
+  }
+
+  /* ---------- What an answer changed in a case's workflow ----------
+     The assistant can add, change and delete steps when it is asked to. Each answer that did so lists its changes here,
+     case by case, and they can be undone as long as nobody has changed that workflow since. */
+  function changesEl(t, ch) {
+    const box = el('div', 'draft wf' + (ch.undone ? ' is-undone' : '')); box.turn = t;
+    box.innerHTML = '<div class="draft-head">' + svg(ICON.flow) + '<span class="wf-title">' + (ch.undone ? 'Workflow changes undone: ' : 'Workflow changed: ') + esc(ch.name) + '</span>' +
+      '<button type="button" data-w="open" data-id="' + ch.case + '">Open the case</button>' +
+      (ch.undone ? '' : '<button type="button" data-w="undo" data-id="' + ch.case + '">Undo</button>') + '</div>' +
+      '<ul class="wf-lines">' + ch.lines.map(l => '<li>' + esc(l) + '</li>').join('') + '</ul>' +
+      (ch.undone ? '<p class="wf-note">Undone. The workflow is as it was before this answer.</p>' : '');
+    return box;
+  }
+  /* Cases the server sent because their workflow changed: they replace this screen's copies. */
+  function takeCases(list) {
+    (list || []).forEach(k => {
+      const i = cases.findIndex(x => x.id === k.id);
+      if (i < 0) return;
+      clearTimeout(cases[i].timer);
+      cases.splice(i, 1, reviveCase(k));
+    });
+    if (!views['case'].hidden) renderCases();
+    if (!views.kb.hidden) renderKb();
+  }
+  function workflowAction(btn) {
+    const box = btn.closest('.wf'), t = box.turn, id = +btn.dataset.id, chat = current;
+    if (btn.dataset.w === 'open') {
+      if (cases.some(c => c.id === id)) openCase(id); else toast('This case is no longer in the register.');
+      return;
+    }
+    const ch = (t.changes || []).find(x => x.case === id);
+    if (!ch || !chat || !t.id) return;
+    askConfirm('Undo these workflow changes?', 'The workflow of “' + ch.name + '” goes back to how it was before this answer. Nothing else about the case changes.', async () => {
+      const r = await callJson('POST', '/chats/' + chat.id + '/turns/' + t.id + '/undo', { case: id });
+      if (!r.ok) { toast(firstError(r, 'The changes could not be undone. Check the connection, then try again.')); return; }
+      t.changes = r.data.changes; takeCases(r.data.cases);
+      if (current === chat && box.isConnected) paintAnswer(box.closest('.turn'), t, false);
+      toast('The workflow changes were undone.');
+    }, 'Undo changes');
   }
 
   /* ---------- Import case folders: tick the cases to bring into the chat ---------- */
@@ -1831,6 +1889,8 @@
     const pr = progress(f), nx = nextStep(f);
     let html = '<div class="flow-sum"><div><b>' + pr.done + ' of ' + pr.total + ' steps done</b><span>' +
       (nx ? 'Next: ' + esc(nx.name) + '. ' + esc(dueText(f, nx)) + '.' : 'Every step is done.') + '</span></div>' + meter(pr) + '</div>';
+    html += '<div class="flow-add ai"><div><b>Let the assistant put this workflow in order</b><span>It reads the case folder, adds the steps this matter needs, links each document to its step and marks what the documents show is done. Its changes are listed in the chat, where you can undo them.</span></div>' +
+      '<button type="button" class="btn tall" data-c="ai-flow"' + (c.files.some(x => x.id) ? '' : ' disabled') + '>Ask the assistant</button></div>';
     /* Stages, in the order their steps appear. */
     const groups = [];
     f.steps.forEach((st, i) => {
@@ -2170,6 +2230,15 @@
     if (a === 'tab') { caseView.tab = btn.dataset.id; caseView.bundle = 0; choosing = 0; renderCases(); return; }
     if (a === 'folder') { show('kb'); kbView = { name: 'case', id: c.id }; renderKb(); window.scrollTo(0, 0); return; }
     if (a === 'chat') { newChat(); addAttachment({ type: 'folder', caseId: c.id, name: c.name, count: c.files.filter(x => x.id).length }); return; }
+    if (a === 'ai-flow') {
+      /* A chat with the case folder and the question already written, for the person to read, change and send. */
+      newChat(); addAttachment({ type: 'folder', caseId: c.id, name: c.name, count: c.files.filter(x => x.id).length });
+      input.value = settings.general.lang === 'ms'
+        ? 'Susun semula aliran kerja (workflow) kes ini berdasarkan dokumen dalam folder kes. Tambah langkah yang diperlukan tetapi belum ada, pautkan setiap dokumen kepada langkahnya, dan tandakan selesai apa yang dokumen tunjukkan sudah berlaku. Kemudian beritahu saya apa yang perlu dibuat seterusnya dan bila tarikh akhirnya.'
+        : 'Put this case’s workflow in order from the documents in its folder. Add the steps this matter needs and the workflow lacks, link each document to the step it belongs to, and mark as done what the documents show has happened. Then tell me what to do next, and by when.';
+      input.dispatchEvent(new Event('input')); input.focus();
+      return;
+    }
     if (a === 'start') {
       const t = templates.find(x => x.id === +$('#flow-pick').value);
       if (t) { startFlow(c, t); c.updated = new Date(); logEvent('Case', 'Started a workflow', c.name + ': ' + t.name); renderCases(); }

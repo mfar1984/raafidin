@@ -7,12 +7,28 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 
-#[Fillable(['chat_id', 'role', 'content', 'part', 'archived_at', 'stop_reason', 'model', 'input_tokens', 'output_tokens', 'cache_read_tokens', 'cache_write_tokens', 'cost_usd', 'context', 'error'])]
+#[Fillable(['chat_id', 'role', 'content', 'part', 'archived_at', 'stop_reason', 'model', 'input_tokens', 'output_tokens', 'cache_read_tokens', 'cache_write_tokens', 'cost_usd', 'context', 'error', 'workflow_changes', 'context_tokens'])]
 class ChatMessage extends Model
 {
     protected function casts(): array
     {
-        return ['archived_at' => 'datetime'];
+        return ['archived_at' => 'datetime', 'workflow_changes' => 'array'];
+    }
+
+    /**
+     * What this answer changed in the workflows of cases, as the chat screen shows it:
+     * without the copy of each workflow that is kept for undoing.
+     *
+     * @return list<array{case: int, name: string, lines: list<string>, undone: bool}>|null
+     */
+    public function workflowChanges(): ?array
+    {
+        // (Not named "changes": Eloquent keeps a list of its own under that name.)
+        $changes = $this->workflow_changes;
+
+        return $changes
+            ? array_map(fn (array $c) => ['case' => $c['case'], 'name' => $c['name'], 'lines' => $c['lines'], 'undone' => ! empty($c['undone'])], $changes)
+            : null;
     }
 
     public function chat(): BelongsTo

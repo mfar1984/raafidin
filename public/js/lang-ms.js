@@ -230,6 +230,18 @@
     'To do', 'Belum dibuat',
     'Done', 'Selesai',
     'Add a stage', 'Tambah peringkat',
+    'Let the assistant put this workflow in order', 'Biar pembantu menyusun aliran kerja ini',
+    'It reads the case folder, adds the steps this matter needs, links each document to its step and marks what the documents show is done. Its changes are listed in the chat, where you can undo them.',
+    'Pembantu membaca folder kes, menambah langkah yang diperlukan, memautkan setiap dokumen kepada langkahnya dan menandakan apa yang dokumen tunjukkan sudah selesai. Perubahannya disenaraikan dalam chat, dan boleh dibuat asal di situ.',
+    'Ask the assistant', 'Minta pembantu',
+    'Open the case', 'Buka kes',
+    'Undone. The workflow is as it was before this answer.', 'Dibuat asal. Aliran kerja kembali seperti sebelum jawapan ini.',
+    'Undo these workflow changes?', 'Buat asal perubahan aliran kerja ini?',
+    'Undo changes', 'Buat asal perubahan',
+    'The workflow changes were undone.', 'Perubahan aliran kerja telah dibuat asal.',
+    'The changes could not be undone. Check the connection, then try again.', 'Perubahan tidak dapat dibuat asal. Semak sambungan, kemudian cuba lagi.',
+    'This case is no longer in the register.', 'Kes ini tiada lagi dalam daftar.',
+    'These changes were already undone.', 'Perubahan ini sudah dibuat asal.',
     'Add stage', 'Tambah peringkat',
     'Adds the steps of another template to the end of this case, for example enforcement after judgment.',
       'Menambah langkah daripada templat lain ke penghujung kes ini, contohnya penguatkuasaan selepas penghakiman.',
@@ -844,6 +856,58 @@
   add('(' + SLA_ + ')', function (m) { return sla(m[1]); });
   add('([\\d,]+ (?:tokens|minutes)) \\(set on the server\\)', function (m) { return tr(m[1]) + ' (ditetapkan pada pelayan)'; });
   add('Version ([\\d.]+)', function (m) { return 'Versi ' + m[1]; });
+
+  /* What the assistant changed in a workflow: "Added the step “X” to the stage “Y”: linked “a.pdf”, marked done on 3 Dec 2026".
+     Names in “ ” are the firm's own words and stay as they are; only what stands between them is translated. */
+  var WF_WORDS = [
+    [/marked done on (\d{1,2} [A-Za-z]{3,4} \d{4})/g, function (m, d) { return 'ditanda selesai pada ' + date(d); }],
+    [/ with the outcome /g, ' dengan keputusan '],
+    [/renamed to /g, 'dinamakan semula kepada '],
+    [/guidance rewritten/g, 'panduan ditulis semula'],
+    [/no longer optional/g, 'tidak lagi pilihan'],
+    [/\boptional\b/g, 'pilihan'],
+    [/no document needed/g, 'tiada dokumen diperlukan'],
+    [/needs a document/g, 'memerlukan dokumen'],
+    [/file unlinked/g, 'pautan fail dibuang'],
+    [/\blinked /g, 'dipautkan '],
+    [/\bmoved\b/g, 'dipindahkan'],
+    [/now in the stage /g, 'kini dalam peringkat '],
+    [/taken out of its stage/g, 'dikeluarkan daripada peringkatnya'],
+    [/open again/g, 'dibuka semula'],
+    [/marked not needed/g, 'ditanda tidak perlu'],
+    [/time limit: no time limit/g, 'tiada had masa'],
+    [/time limit: appeal deadline, counted from the judgment/g, 'had masa: tarikh akhir rayuan, dikira dari penghakiman'],
+    [/time limit: /g, 'had masa: '],
+    [/(\d+) (months?|working days?|days?)/g, function (m, n, u) { return n + ' ' + (u.charAt(0) === 'm' ? 'bulan' : u.charAt(0) === 'w' ? 'hari bekerja' : 'hari'); }],
+    [/ and (?=\d)/g, ' dan '],
+    [/ from (\d{1,2} [A-Za-z]{3,4} \d{4})/g, function (m, d) { return ' dari ' + date(d); }],
+    [/ after step (\d+) is done/g, ' selepas langkah $1 selesai']
+  ];
+  function wfNotes(s) {
+    return s.split(/(“[^”]*”)/).map(function (part, i) {
+      if (i % 2) return part;
+      for (var k = 0; k < WF_WORDS.length; k++) part = part.replace(WF_WORDS[k][0], WF_WORDS[k][1]);
+      return part;
+    }).join('');
+  }
+  function wfLine(s) {
+    var m = /^Added the step (“.+?”)(?: to the stage (“.+?”))?(?:: (.+))?$/.exec(s);
+    if (m) return 'Menambah langkah ' + m[1] + (m[2] ? ' ke peringkat ' + m[2] : '') + (m[3] ? ': ' + wfNotes(m[3]) : '');
+    m = /^Changed the step (“.+?”): (.+)$/.exec(s);
+    if (m) return 'Mengubah langkah ' + m[1] + ': ' + wfNotes(m[2]);
+    m = /^Deleted the step (“.+”)$/.exec(s);
+    return m ? 'Memadam langkah ' + m[1] : null;
+  }
+  add('((?:Added|Changed|Deleted) the step “.+)', function (m) { return wfLine(m[1]); });
+  add('Workflow: ((?:Added|Changed|Deleted) the step “.+)', function (m) { var v = wfLine(m[1]); return v ? 'Aliran kerja: ' + v : null; });
+  add('Workflow changed: (.+)', function (m) { return 'Aliran kerja diubah: ' + m[1]; });
+  add('Workflow changes undone: (.+)', function (m) { return 'Perubahan aliran kerja dibuat asal: ' + m[1]; });
+  add('The workflow of “(.+)” goes back to how it was before this answer\\. Nothing else about the case changes\\.', function (m) {
+    return 'Aliran kerja “' + m[1] + '” kembali seperti sebelum jawapan ini. Perkara lain tentang kes tidak berubah.';
+  });
+  add('The workflow of “(.+)” has been changed since this answer, so the answer’s changes cannot be undone in one go\\. Change the steps on the Case screen instead\\.', function (m) {
+    return 'Aliran kerja “' + m[1] + '” telah diubah selepas jawapan ini, jadi perubahan jawapan ini tidak boleh dibuat asal sekali gus. Ubah langkah di skrin Kes.';
+  });
   add('(Claude [\\w .\\-]+?) \\((most thorough|faster, lower cost|fastest)\\)', function (m) {
     return m[1] + ' (' + { 'most thorough': 'paling teliti', 'faster, lower cost': 'lebih pantas, kos lebih rendah', 'fastest': 'paling pantas' }[m[2]] + ')';
   });
@@ -1151,7 +1215,7 @@
   /* Free text that people or Claude wrote: never looked at. */
   var SKIP_CLASS = ['paper', 'draft-body', 'draft-title', 'h-title', 'file-link', 'chip', 'question', 's-name', 'out-name', 'note'];
   /* The app's own labels inside the chat thread, used only when THREAD_UI is on. */
-  var CHROME_CLASS = ['who', 'usage', 'turn-note', 'thread-wait', 'arch-bar', 'arch-end', 'draft-head', 'status', 'src-more', 'notes', 'ref', 'thought'];
+  var CHROME_CLASS = ['who', 'usage', 'turn-note', 'thread-wait', 'arch-bar', 'arch-end', 'draft-head', 'status', 'src-more', 'notes', 'ref', 'thought', 'wf-lines', 'wf-note'];
 
   function classOf(n) { var c = n.getAttribute && n.getAttribute('class'); return c ? ' ' + c + ' ' : ''; }
   function hasAny(cl, list) { for (var k = 0; k < list.length; k++) if (cl.indexOf(' ' + list[k] + ' ') > -1) return true; return false; }

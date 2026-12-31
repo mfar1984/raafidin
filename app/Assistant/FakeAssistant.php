@@ -38,7 +38,7 @@ What does a real answer look like?
 </next>
 TEXT;
 
-    public function answer(string $system, array $messages, callable $onText, ?callable $onProgress = null): Reply
+    public function answer(string $system, array $messages, callable $onText, ?callable $onProgress = null, ?Tools $tools = null): Reply
     {
         // A few sample lines of "what it is working on", as Claude sends while it thinks.
         foreach (['Reading the question.', 'Looking at what was attached.', 'Putting the sample answer in order.'] as $line) {
@@ -59,7 +59,8 @@ TEXT;
         }
         $told = array_filter(array_column($messages, 'context'));
 
-        $text = ($names ? 'Files that reached the assistant in this chat: '.implode(', ', $names).".\n\n" : '')
+        $text = $this->workflow($messages, $tools)
+            .($names ? 'Files that reached the assistant in this chat: '.implode(', ', $names).".\n\n" : '')
             .($told ? "Case details that reached the assistant:\n\n".implode("\n\n", array_map(fn (string $c) => '- '.str_replace("\n", "\n- ", $c), $told))."\n\n" : '')
             .self::SAMPLE;
 
@@ -72,5 +73,39 @@ TEXT;
         }
 
         return new Reply($text, 'end_turn', 'sample', 1200, 300);
+    }
+
+    /**
+     * So that changing a workflow can be tried without a key: when the question has the word "workflow" in it,
+     * the sample assistant adds one sample step to the case, links the first file of the folder to it, and marks
+     * the first open step done. It says what each tool call answered.
+     *
+     * @param  list<array<string, mixed>>  $messages
+     */
+    private function workflow(array $messages, ?Tools $tools): string
+    {
+        $last = $messages[array_key_last($messages)] ?? [];
+        $told = implode("\n", array_filter(array_column($messages, 'context')));
+
+        if (! $tools || ! preg_match('/workflow/i', (string) ($last['content'] ?? '')) || ! preg_match_all('/^Case id: (\d+)$/m', $told, $found)) {
+            return '';
+        }
+
+        $case = (int) end($found[1]);
+        $file = preg_match_all('/^Files in the case folder, by name: (.+)$/m', $told, $lists) ? explode('; ', end($lists[1]))[0] : null;
+        $open = preg_match_all('/^\[(\d+)\] .*?\. Open\. /m', $told, $steps) ? (int) $steps[1][0] : null;
+
+        $calls = [['add_workflow_step', ['case_id' => $case, 'name' => 'Sample step added by the sample assistant', 'guide' => 'Shows that the assistant can change a workflow.', 'deadline_days' => 14] + ($file ? ['files' => [$file]] : []) + ($open ? ['before_step' => $open] : [])]];
+        if ($open) {
+            $calls[] = ['update_workflow_step', ['case_id' => $case, 'step_id' => $open, 'status' => 'done']];
+        }
+
+        $said = [];
+        foreach ($calls as [$name, $input]) {
+            $said[] = '- '.$tools->run($name, $input)['text'];
+        }
+        $tools->settled();
+
+        return "The sample assistant changed the workflow to show how it works:\n\n".implode("\n", $said)."\n\n";
     }
 }

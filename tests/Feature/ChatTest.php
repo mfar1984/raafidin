@@ -34,7 +34,7 @@ class ChatTest extends TestCase
         {
             public function __construct(private Reply|AssistantError $result, private array $pieces, private array &$sent, private array $progress = []) {}
 
-            public function answer(string $system, array $messages, callable $onText, ?callable $onProgress = null): Reply
+            public function answer(string $system, array $messages, callable $onText, ?callable $onProgress = null, ?\App\Assistant\Tools $tools = null): Reply
             {
                 // Files are covered in ChatFilesTest; here only the words matter.
                 $this->sent = ['system' => $system, 'messages' => array_map(fn (array $m) => array_diff_key($m, ['files' => 1]), $messages)];

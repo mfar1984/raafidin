@@ -59,7 +59,7 @@ class FirmTest extends TestCase
         {
             public function __construct(private Reply $reply) {}
 
-            public function answer(string $system, array $messages, callable $onText, ?callable $onProgress = null): Reply
+            public function answer(string $system, array $messages, callable $onText, ?callable $onProgress = null, ?\App\Assistant\Tools $tools = null): Reply
             {
                 $onText($this->reply->text);
 

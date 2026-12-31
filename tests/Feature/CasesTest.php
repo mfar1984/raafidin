@@ -37,7 +37,7 @@ class CasesTest extends TestCase
         {
             public function __construct(private array &$sent) {}
 
-            public function answer(string $system, array $messages, callable $onText, ?callable $onProgress = null): Reply
+            public function answer(string $system, array $messages, callable $onText, ?callable $onProgress = null, ?\App\Assistant\Tools $tools = null): Reply
             {
                 $this->sent = $messages;
 

@@ -13,7 +13,12 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        //
+        // The firm's saved name and idle time apply before the session starts.
+        $middleware->web(prepend: [\App\Http\Middleware\FirmContext::class]);
+        $middleware->alias([
+            'role' => \App\Http\Middleware\Role::class,
+            'case.open' => \App\Http\Middleware\CaseOpen::class,
+        ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(

@@ -11,6 +11,8 @@ use App\Models\Chat;
 use App\Models\ChatFile;
 use App\Models\ChatMessage;
 use App\Models\LegalCase;
+use App\Support\Firm;
+use App\Support\Spend;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
@@ -67,7 +69,7 @@ class ChatController extends Controller
             'at' => $chat->asked_at?->toIso8601String(),
             'turns' => $turns($parts->get(0, collect())),
             // True when the next question will start a new part, with the earlier questions and files archived.
-            'long' => $chat->isLong(config('assistant.archive_after_tokens')),
+            'long' => $chat->isLong(Firm::archiveAfter()),
             'archive' => $parts->except(0)->sortKeys()->map(fn ($messages) => [
                 'at' => $messages->first()->archived_at?->toIso8601String(),
                 'turns' => $turns($messages),
@@ -89,6 +91,19 @@ class ChatController extends Controller
     }
 
     /**
+     * Deletes a chat for good, with the files only it used.
+     */
+    public function destroy(Request $request, Chat $chat): JsonResponse
+    {
+        $this->mine($request, $chat);
+        $title = $chat->title;
+        $chat->deleteWithFiles();
+        ActivityLog::record('Chat', 'Deleted a chat', $title, $request->user());
+
+        return response()->json(['deleted' => true]);
+    }
+
+    /**
      * Takes a question and sends the answer back piece by piece as it is written.
      * With no chat_id a new chat is started.
      */
@@ -107,7 +122,16 @@ class ChatController extends Controller
 
         $user = $request->user();
         $text = trim($data['text']);
-        $limit = config('assistant.archive_after_tokens');
+        $limit = Firm::archiveAfter();
+
+        // During maintenance only the people who look after the settings can ask.
+        if (Firm::get('security.maint') && ! $user->canManage()) {
+            throw ValidationException::withMessages(['text' => Firm::get('security.maintmsg')]);
+        }
+        if (Spend::overLimit()) {
+            throw ValidationException::withMessages(['text' => 'The firm has reached this month’s spending limit of RM '.number_format((int) Firm::get('ai.limit')).' for the assistant. An admin can raise it in Settings, on the AI tab. It starts again on the first of next month.']);
+        }
+
         $chat = null;
 
         if (! empty($data['chat_id'])) {
@@ -118,7 +142,8 @@ class ChatController extends Controller
         // The files, in the order they were attached: the person's own uploads, or files from a case folder.
         $ids = $data['file_ids'] ?? [];
         $files = ChatFile::whereIn('id', $ids)->where(fn ($q) => $q->where('user_id', $user->id)->orWhereNotNull('legal_case_id'))
-            ->get()->sortBy(fn (ChatFile $f) => array_search($f->id, $ids))->values();
+            ->get()->filter(fn (ChatFile $f) => $f->user_id === $user->id || $f->legalCase?->openTo($user))
+            ->sortBy(fn (ChatFile $f) => array_search($f->id, $ids))->values();
 
         if ($files->count() !== count($ids)) {
             throw ValidationException::withMessages(['text' => 'One of the files is no longer on the server. Remove it, attach it again, then ask.']);
@@ -134,7 +159,7 @@ class ChatController extends Controller
         foreach ($data['case_ids'] ?? [] as $caseId) {
             $case = LegalCase::find($caseId);
 
-            if (! $case) {
+            if (! $case || ! $case->openTo($user)) {
                 throw ValidationException::withMessages(['text' => 'One of the case folders no longer exists. Remove it, then ask again.']);
             }
 
@@ -186,7 +211,7 @@ class ChatController extends Controller
             ActivityLog::record('Chat', 'Archived the earlier part of a chat', $chat->title, $user);
         }
 
-        return response()->stream(function () use ($assistant, $chat, $question, $history, $archived) {
+        return response()->stream(function () use ($assistant, $chat, $question, $history, $archived, $user) {
             // The answer is saved even if the browser is closed while it is being written.
             ignore_user_abort(true);
             set_time_limit(0);
@@ -234,11 +259,12 @@ class ChatController extends Controller
                     'cost_usd' => Cost::of($reply),
                     'error' => $reply->failure(),
                 ]);
+                Spend::record($user, $reply);
             } catch (AssistantError $e) {
                 $answer = $chat->messages()->create(['role' => 'assistant', 'content' => $e->partial, 'error' => $e->getMessage()]);
             }
 
-            $send('done', $this->turn($question, $answer) + ['long' => $chat->isLong(config('assistant.archive_after_tokens'))]);
+            $send('done', $this->turn($question, $answer) + ['long' => $chat->isLong(Firm::archiveAfter())]);
         }, 200, [
             'Content-Type' => 'text/event-stream; charset=utf-8',
             'Cache-Control' => 'no-cache, no-store',
@@ -272,7 +298,7 @@ class ChatController extends Controller
                 'cached' => (int) $answer->cache_read_tokens,
                 'output' => (int) $answer->output_tokens,
                 'usd' => $answer->cost_usd === null ? null : (float) $answer->cost_usd,
-                'myr' => $answer->cost_usd === null || ! config('assistant.myr_rate') ? null : round((float) $answer->cost_usd * config('assistant.myr_rate'), 4),
+                'myr' => $answer->cost_usd === null || ! Firm::rate() ? null : round((float) $answer->cost_usd * Firm::rate(), 4),
             ],
         ];
     }

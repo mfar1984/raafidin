@@ -10,7 +10,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Literata:opsz,wght@7..72,600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="{{ asset('css/app.css') }}?v={{ filemtime(public_path('css/app.css')) }}">
 </head>
-<body data-user="{{ auth()->user()->email }}" data-idle="{{ config('firm.idle_minutes') }}"
+<body data-user="{{ auth()->user()->email }}" data-pdflib="{{ asset('js/vendor/pdf-lib.min.js') }}?v={{ filemtime(public_path('js/vendor/pdf-lib.min.js')) }}"
   data-file-types="{{ implode(',', config('assistant.files.types')) }}" data-files-max="{{ config('assistant.files.per_question') }}"
   data-pdf-mb="{{ config('assistant.files.pdf_mb') }}" data-other-mb="{{ config('assistant.files.other_mb') }}">
 
@@ -19,8 +19,11 @@
   <input type="hidden" name="reason">
 </form>
 
-{{-- The screens below are still the design preview: their data lives in the browser until each part is built. --}}
+{{-- Who is signed in and the firm's settings, for the script. Written so that no text in it can end the tag. --}}
+<script type="application/json" id="boot">{!! json_encode($boot, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!}</script>
+
 @verbatim
+<p class="banner" id="maint-banner" role="status" hidden></p>
 <nav class="rail" aria-label="Main">
   <div class="mark holo" role="img" aria-label="A.R Majidi &amp; Co"><span>ARM</span></div>
   <button type="button" data-view="home" aria-current="page">
@@ -126,6 +129,7 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></svg>
       </label>
       <button type="button" class="btn" id="chat-files" hidden>Files</button>
+      <button type="button" class="btn" id="chat-delete">Delete chat</button>
       <button type="button" class="btn" id="new-chat">New chat</button>
     </div>
     <div class="thread" id="thread" aria-live="polite"></div>
@@ -185,12 +189,14 @@
         <button type="button" role="tab" id="tab-general" aria-controls="set-general" aria-selected="true">General</button>
         <button type="button" role="tab" id="tab-security" aria-controls="set-security" aria-selected="false" tabindex="-1">Security</button>
         <button type="button" role="tab" id="tab-ai" aria-controls="set-ai" aria-selected="false" tabindex="-1">AI</button>
+        <button type="button" role="tab" id="tab-people" aria-controls="set-people" aria-selected="false" tabindex="-1">People</button>
         <button type="button" role="tab" id="tab-templates" aria-controls="set-templates" aria-selected="false" tabindex="-1">Templates</button>
         <button type="button" role="tab" id="tab-log" aria-controls="set-log" aria-selected="false" tabindex="-1">Log</button>
       </div>
 
       <form class="set-panel" id="set-general" role="tabpanel" aria-labelledby="tab-general" novalidate autocomplete="off">
         <div class="card-head"><div><h2>General</h2><p>The firm’s details, how to reach it, and how dates and times are shown.</p></div></div>
+        <p class="set-lock" hidden>Only the people who look after the firm’s settings can change these.</p>
         <section class="set-sec">
           <div class="set-head"><h3>Company information</h3><p>Appears on the letters, drafts and messages the assistant writes.</p></div>
           <div class="set-grid">
@@ -208,8 +214,8 @@
         <section class="set-sec">
           <div class="set-head"><h3>Contact</h3><p>How clients and the courts reach the firm.</p></div>
           <div class="set-grid">
-            <div class="f"><label for="s-email">Email address <span class="req" aria-hidden="true">*</span></label><input id="s-email" type="email" required data-msg="Enter the firm’s email address." data-bad="Enter an email address like name@firm.com." placeholder="For example, office@yourfirm.com"></div>
-            <div class="f"><label for="s-phone">Phone number <span class="req" aria-hidden="true">*</span></label><input id="s-phone" type="tel" required data-msg="Enter the firm’s phone number." placeholder="For example, 03-1234 5678"></div>
+            <div class="f"><label for="s-email">Email address</label><input id="s-email" type="email" data-bad="Enter an email address like name@firm.com." placeholder="For example, office@yourfirm.com"></div>
+            <div class="f"><label for="s-phone">Phone number</label><input id="s-phone" type="tel" placeholder="For example, 03-1234 5678"></div>
             <div class="f"><label for="s-fax">Fax no.</label><input id="s-fax" type="tel"></div>
             <div class="f"><label for="s-wa">WhatsApp no.</label><input id="s-wa" type="tel" placeholder="For example, 012-345 6789"><p class="help">Used in messages drafted for clients.</p></div>
             <div class="f"><label for="s-person">Contact person</label><input id="s-person" type="text"><p class="help">The name clients should ask for.</p></div>
@@ -236,7 +242,7 @@
         <section class="set-sec">
           <div class="set-head"><h3>Language</h3><p>The language of menus and buttons. Answers follow the AI tab.</p></div>
           <div class="set-grid">
-            <div class="f"><label for="s-lang">Interface language</label><select id="s-lang"><option value="en" selected>English</option><option value="ms">Bahasa Malaysia</option></select></div>
+            <div class="f"><label for="s-lang">Interface language</label><select id="s-lang"><option value="en" selected>English</option><option value="ms">Bahasa Malaysia</option></select><p class="help">Applies to everyone, the next time each person opens the app.</p></div>
           </div>
         </section>
         <div class="set-save"><button type="submit" class="btn-solid">Save changes</button><span class="set-status" role="status"></span><span class="req-note">* Required</span></div>
@@ -244,39 +250,46 @@
 
       <form class="set-panel" id="set-security" role="tabpanel" aria-labelledby="tab-security" novalidate autocomplete="off" hidden>
         <div class="card-head"><div><h2>Security</h2><p>Sign-in rules, who can open what, backups and maintenance.</p></div></div>
-        <section class="set-sec">
-          <div class="set-head"><h3>Sign-in</h3><p>How people in the firm prove who they are.</p></div>
+        <section class="set-sec" data-own>
+          <div class="set-head"><h3>Your sign-in</h3><p>These are yours alone. They take effect at once, without Save.</p></div>
           <div class="set-grid">
-            <label class="tg wide"><span><span class="t-name">Two-step verification</span><span class="t-help">Optional. When on, every sign-in also asks for a code from an authenticator app.</span></span><input type="checkbox" class="switch" id="s-2fa" data-name="Two-step verification"></label>
-            <div class="f"><label for="s-timeout">Sign out when idle for</label><select id="s-timeout"><option value="15">15 minutes</option><option value="30" selected>30 minutes</option><option value="60">1 hour</option><option value="240">4 hours</option></select></div>
-            <div class="f"><label for="s-pwlen">Shortest password allowed</label><select id="s-pwlen"><option value="10">10 characters</option><option value="12" selected>12 characters</option><option value="14">14 characters</option></select></div>
+            <label class="tg wide"><span><span class="t-name">Two-step verification</span><span class="t-help" id="s-2fa-help">Optional. When on, your sign-in also asks for a code from an authenticator app on your phone.</span></span><input type="checkbox" class="switch" id="s-2fa" data-name="Two-step verification"></label>
             <div class="fact-row wide" id="s-codes-row" hidden><span><span class="t-name">Recovery codes</span><span class="t-help">Single-use codes for signing in when your phone is not with you.</span></span><button type="button" class="btn tall" id="s-codes">Show recovery codes</button></div>
+            <div class="fact-row wide"><span><span class="t-name">Password</span><span class="t-help">Changing it signs you out on your other devices.</span></span><button type="button" class="btn tall" id="s-password">Change password</button></div>
             <div class="fact-row wide"><span><span class="t-name">This device</span><span class="t-help" id="s-who">Signed in.</span></span><button type="button" class="btn tall" id="s-signout-here">Sign out</button></div>
             <div class="fact-row wide"><span><span class="t-name">Signed-in devices</span><span class="t-help">Ends every session, including this one.</span></span><button type="button" class="btn tall" id="s-signout">Sign out everywhere</button></div>
+          </div>
+        </section>
+        <p class="set-lock" hidden>Only the people who look after the firm’s settings can change what is below.</p>
+        <section class="set-sec">
+          <div class="set-head"><h3>Sign-in rules</h3><p>For everyone in the firm.</p></div>
+          <div class="set-grid">
+            <div class="f"><label for="s-timeout">Sign out when idle for</label><select id="s-timeout"><option value="15">15 minutes</option><option value="30" selected>30 minutes</option><option value="60">1 hour</option><option value="240">4 hours</option></select></div>
+            <div class="f"><label for="s-pwlen">Shortest password allowed</label><select id="s-pwlen"><option value="10">10 characters</option><option value="12" selected>12 characters</option><option value="14">14 characters</option></select><p class="help">Applies to passwords set from now on.</p></div>
           </div>
         </section>
         <section class="set-sec">
           <div class="set-head"><h3>Access</h3><p>Who can open what.</p></div>
           <div class="set-grid">
-            <div class="f wide"><label for="s-caseaccess">Who can open a case folder</label><select id="s-caseaccess"><option value="all" selected>Everyone in the firm</option><option value="members">Only people added to the case</option></select></div>
-            <div class="f wide"><label for="s-admin">Who can change settings</label><select id="s-admin"><option value="admin" selected>Admins only</option><option value="partners">Admins and partners</option></select></div>
+            <div class="f wide"><label for="s-caseaccess">Who can open a case folder</label><select id="s-caseaccess"><option value="all" selected>Everyone in the firm</option><option value="members">Only people added to the case</option></select><p class="help">With the second choice, a case is open to its people, whoever registered it, the partners and the admins. Add people from the case’s own screen.</p></div>
+            <div class="f wide"><label for="s-admin">Who can change settings</label><select id="s-admin"><option value="admin" selected>Admins only</option><option value="partners">Admins and partners</option></select><p class="help">Covers this screen, the workflow templates, the log and backups. Only admins add and change people.</p></div>
           </div>
         </section>
         <section class="set-sec">
           <div class="set-head"><h3>Maintenance</h3><p>Backups, storage and planned downtime.</p></div>
           <div class="set-grid">
-            <label class="tg wide"><span><span class="t-name">Maintenance mode</span><span class="t-help">Staff see a notice and cannot start chats while this is on.</span></span><input type="checkbox" class="switch" id="s-maint" data-name="Maintenance mode"></label>
+            <label class="tg wide"><span><span class="t-name">Maintenance mode</span><span class="t-help">Everyone sees the notice, and only the people who look after the settings can ask questions while this is on.</span></span><input type="checkbox" class="switch" id="s-maint" data-name="Maintenance mode"></label>
             <div class="f wide"><label for="s-maintmsg">Notice shown during maintenance</label><input id="s-maintmsg" type="text" value="The assistant is being updated. Please try again shortly."></div>
-            <div class="f"><label for="s-backup">Automatic backup</label><select id="s-backup"><option value="day" selected>Every day</option><option value="week">Every week</option><option value="off">Off</option></select></div>
-            <div class="f"><label for="s-keep">Keep chat history for</label><select id="s-keep"><option value="ever">Until someone deletes it</option><option value="7" selected>7 years</option><option value="3">3 years</option><option value="1">1 year</option></select></div>
-            <div class="fact-row wide"><span><span class="t-name">Last backup</span><span class="t-help" id="s-lastbackup">Today, 2:00 AM (sample)</span></span><button type="button" class="btn tall" id="s-backupnow">Back up now</button></div>
-            <div class="wide"><span class="t-name">Storage</span><span class="t-help">1.2 GB of 10 GB used (sample)</span><div class="meter" role="img" aria-label="12 percent of storage used"><i style="width:12%"></i></div></div>
+            <div class="f"><label for="s-backup">Automatic backup</label><select id="s-backup"><option value="day" selected>Every day, 2:00 AM</option><option value="week">Every Sunday, 2:00 AM</option><option value="off">Off</option></select><p class="help">The newest 7 backups are kept on the server.</p></div>
+            <div class="f"><label for="s-keep">Keep chat history for</label><select id="s-keep"><option value="ever" selected>Until someone deletes it</option><option value="7">7 years</option><option value="3">3 years</option><option value="1">1 year</option></select><p class="help">A chat older than this, counted from its last question, is deleted for good.</p></div>
+            <div class="fact-row wide"><span><span class="t-name">Last backup</span><span class="t-help" id="s-lastbackup">Checking.</span></span><span class="kb-actions"><a class="btn tall" id="s-backupget" href="/settings/backup/download" hidden>Download</a><button type="button" class="btn tall" id="s-backupnow">Back up now</button></span></div>
+            <div class="wide"><span class="t-name">Storage</span><span class="t-help" id="s-storage">Checking.</span><div class="meter" id="s-meter" role="img" aria-label="Storage used"><i style="width:0"></i></div></div>
           </div>
         </section>
         <section class="set-sec">
           <div class="set-head"><h3>About</h3><p>Which build of the app this is.</p></div>
           <div class="set-grid">
-            <p class="wide"><span class="t-name">Version 0.1</span><span class="t-help">Design preview. Not connected to the AI or a database yet.</span></p>
+            <p class="wide"><span class="t-name">Version 1.0</span><span class="t-help">Chats, cases, files, people and settings are kept in the firm’s own database on this server.</span></p>
           </div>
         </section>
         <div class="set-save"><button type="submit" class="btn-solid">Save changes</button><span class="set-status" role="status"></span></div>
@@ -284,12 +297,15 @@
 
       <form class="set-panel" id="set-ai" role="tabpanel" aria-labelledby="tab-ai" novalidate autocomplete="off" hidden>
         <div class="card-head"><div><h2>AI</h2><p>The model behind the assistant, what it may answer, and the working rules it follows.</p></div></div>
+        <p class="set-lock" hidden>Only the people who look after the firm’s settings can change these.</p>
         <section class="set-sec">
           <div class="set-head"><h3>Connection</h3><p>The AI service behind the assistant.</p></div>
           <div class="set-grid">
-            <div class="wide"><span class="t-name">Claude API key</span><span class="t-help">Not connected. The key is added on the server when the app goes live, and it is never shown here in full.</span></div>
+            <div class="wide"><span class="t-name">Claude API key</span><span class="t-help" id="s-keystate">The key is kept in the .env file on the server and is never shown here.</span></div>
             <div class="f wide"><label for="s-model">Model</label><select id="s-model"><option value="opus" selected>Claude Opus 5.6 (most thorough)</option><option value="sonnet">Claude Sonnet 5.6 (faster, lower cost)</option><option value="haiku">Claude Haiku 5.5 (fastest)</option></select></div>
-            <div class="f wide"><label for="s-limit">Monthly spending limit</label><select id="s-limit"><option value="none">No limit</option><option value="200">RM 200</option><option value="500" selected>RM 500</option><option value="1000">RM 1,000</option></select><p class="help">The assistant stops answering for the month once this is reached.</p></div>
+            <div class="f"><label for="s-limit">Monthly spending limit</label><select id="s-limit"><option value="none" selected>No limit</option><option value="200">RM 200</option><option value="500">RM 500</option><option value="1000">RM 1,000</option></select><p class="help">The assistant stops answering for the month once this is reached.</p></div>
+            <div class="f"><label for="s-rate">Ringgit for one US dollar</label><input id="s-rate" type="text" inputmode="decimal" placeholder="For example, 4.50"><p class="help">Claude is billed in US dollars. With a rate here, costs also show in ringgit. Update it when the rate moves.</p></div>
+            <div class="wide"><span class="t-name">Spent this month</span><span class="t-help" id="s-spend">Checking.</span><div id="s-spend-people"></div></div>
           </div>
         </section>
         <section class="set-sec">
@@ -306,21 +322,21 @@
             <fieldset class="f wide" style="border:0;padding:0;margin:0"><legend class="lbl" style="padding:0">When someone asks for a draft</legend><div class="radios"><label><input type="radio" name="s-draft" value="auto" data-name="When someone asks for a draft" checked>Write the draft at once, unless they ask to discuss first</label><label><input type="radio" name="s-draft" value="ask" data-name="When someone asks for a draft">Always ask the key questions before drafting</label><label><input type="radio" name="s-draft" value="always" data-name="When someone asks for a draft">Always write the draft at once</label></div></fieldset>
             <div class="f"><label for="s-anslang">Language of answers</label><select id="s-anslang"><option value="same" selected>Same as the question</option><option value="en">English</option><option value="ms">Bahasa Malaysia</option></select></div>
             <div class="f"><label for="s-courtlang">Language of court documents</label><select id="s-courtlang"><option value="both" selected>Bahasa Malaysia with English translation</option><option value="ms">Bahasa Malaysia only</option><option value="en">English only</option></select></div>
-            <div class="f wide"><label for="s-rules">Instructions for the assistant</label><textarea id="s-rules">Address clients as tuan or puan.
-Sign letters and messages as A.R Majidi &amp; Co.
-Mark every draft as a draft until a lawyer has checked it.</textarea><p class="help">House style and standing rules, one per line.</p></div>
+            <div class="f wide"><label for="s-rules">Instructions for the assistant</label><textarea id="s-rules"></textarea><p class="help">House style and standing rules, one per line.</p></div>
             <div class="f wide"><label for="s-note">Note under the question box</label><input id="s-note" type="text" value="General information on Malaysian law, not legal advice. Check each source before you rely on it."></div>
           </div>
         </section>
         <section class="set-sec">
           <div class="set-head"><h3>Long chats</h3><p>What happens when a chat grows past what the AI can read at once.</p></div>
           <div class="set-grid">
-            <div class="f wide"><label for="s-archive">Archive the earlier part when a chat reaches</label><select id="s-archive"><option value="100">100,000 tokens</option><option value="150" selected>150,000 tokens</option><option value="200">200,000 tokens</option></select><p class="help">The archived part stays in the chat. Anyone can open it, and the assistant can still look things up in it.</p></div>
+            <div class="f wide"><label for="s-archive">Archive the earlier part when a chat reaches</label><select id="s-archive"><option value="200">200,000 tokens</option><option value="400" selected>400,000 tokens</option><option value="600">600,000 tokens</option></select><p class="help">The archived part stays in the chat. Anyone can open it, and the assistant can still look things up in it.</p></div>
             <label class="tg wide"><span><span class="t-name">Keep files with the chat</span><span class="t-help">Always on. Every image and file pasted or uploaded is stored in the chat’s folder in My knowledge base.</span></span><input type="checkbox" class="switch" id="s-keepfiles" data-name="Keep files with the chat" checked disabled></label>
           </div>
         </section>
         <div class="set-save"><button type="submit" class="btn-solid">Save changes</button><span class="set-status" role="status"></span></div>
       </form>
+
+      <div class="set-panel" id="set-people" role="tabpanel" aria-labelledby="tab-people" hidden><div id="people-body"></div></div>
 
       <div class="set-panel" id="set-templates" role="tabpanel" aria-labelledby="tab-templates" hidden><div id="tpl-body"></div></div>
 
@@ -427,12 +443,93 @@ Mark every draft as a draft until a lawyer has checked it.</textarea><p class="h
     <p class="hint">Each code signs you in once when you cannot use your authenticator app. Keep them somewhere safe, away from this computer.</p>
     <ul class="codes" id="codes-list"></ul>
     <p id="codes-status" role="status"></p>
-    <p class="hint">Preview only: these are sample codes.</p>
     <div class="dialog-actions">
       <button type="button" class="btn" id="codes-new">Create new codes</button>
       <button type="button" class="btn" id="codes-save">Download</button>
       <button type="button" class="btn-solid" id="codes-close">Done</button>
     </div>
+  </dialog>
+
+  <dialog class="dialog" id="person-dialog" aria-labelledby="person-title">
+    <form id="person-form" autocomplete="off" novalidate>
+      <h2 id="person-title">Add a person</h2>
+      <p class="hint" id="person-hint">They sign in with this email address and the password you set here. Tell them the password yourself; the app sends no email.</p>
+      <label for="person-name">Name</label>
+      <input type="text" id="person-name" maxlength="120">
+      <label for="person-email">Email address</label>
+      <input type="email" id="person-email" maxlength="200" autocapitalize="none" spellcheck="false">
+      <label for="person-role">Role</label>
+      <select id="person-role"><option value="staff">Staff</option><option value="partner">Partner</option><option value="admin">Admin</option></select>
+      <p class="help">Admins add people and change every setting. Partners open every case. Staff open the cases they are on, when the firm limits case folders.</p>
+      <label for="person-pass" id="person-pass-label">Password</label>
+      <input type="password" id="person-pass" autocomplete="new-password">
+      <p class="form-error" id="person-error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button type="button" class="btn" id="person-cancel">Cancel</button>
+        <button type="submit" class="btn-solid" id="person-save">Add person</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="dialog" id="password-dialog" aria-labelledby="password-title">
+    <form id="password-form" autocomplete="off" novalidate>
+      <h2 id="password-title">Change password</h2>
+      <p class="hint" id="password-hint"></p>
+      <label for="pw-current">Password you use now</label>
+      <input type="password" id="pw-current" autocomplete="current-password">
+      <label for="pw-new">New password</label>
+      <input type="password" id="pw-new" autocomplete="new-password">
+      <label for="pw-again">New password again</label>
+      <input type="password" id="pw-again" autocomplete="new-password">
+      <p class="form-error" id="password-error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button type="button" class="btn" id="password-cancel">Cancel</button>
+        <button type="submit" class="btn-solid">Change password</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="dialog" id="twofa-dialog" aria-labelledby="twofa-title">
+    <form id="twofa-form" autocomplete="off" novalidate>
+      <h2 id="twofa-title">Turn on two-step verification</h2>
+      <p class="hint">Open an authenticator app on your phone, such as Google Authenticator or Microsoft Authenticator, and scan this code. Then enter the 6 digits the app shows.</p>
+      <div class="qr" id="twofa-qr" aria-label="QR code for the authenticator app"></div>
+      <p class="hint">Cannot scan? Type this key into the app: <b class="key" id="twofa-key"></b></p>
+      <label for="twofa-code">Code from the app</label>
+      <input type="text" id="twofa-code" inputmode="numeric" maxlength="7" autocomplete="one-time-code">
+      <p class="form-error" id="twofa-error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button type="button" class="btn" id="twofa-cancel">Cancel</button>
+        <button type="submit" class="btn-solid">Turn on</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="dialog" id="pass-dialog" aria-labelledby="pass-title">
+    <form id="pass-form" autocomplete="off" novalidate>
+      <h2 id="pass-title"></h2>
+      <p class="hint" id="pass-hint"></p>
+      <label for="pass-input">Your password</label>
+      <input type="password" id="pass-input" autocomplete="current-password">
+      <p class="form-error" id="pass-error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button type="button" class="btn" id="pass-cancel">Cancel</button>
+        <button type="submit" class="btn-solid" id="pass-ok">Continue</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="dialog" id="members-dialog" aria-labelledby="members-title">
+    <form id="members-form" autocomplete="off">
+      <h2 id="members-title">People on this case</h2>
+      <p class="hint" id="members-hint"></p>
+      <div class="pick-list" id="members-list"></div>
+      <p class="form-error" id="members-error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button type="button" class="btn" id="members-cancel">Cancel</button>
+        <button type="submit" class="btn-solid">Save</button>
+      </div>
+    </form>
   </dialog>
 
   <dialog class="dialog" id="confirm-dialog" aria-labelledby="confirm-title">
@@ -469,6 +566,10 @@ Mark every draft as a draft until a lawyer has checked it.</textarea><p class="h
 <p class="toast" id="toast" role="status" hidden></p>
 @endverbatim
 
+@if (\App\Support\Firm::get('general.lang') === 'ms' && is_file(public_path('js/lang-ms.js')))
+{{-- The interface in Bahasa Malaysia: this turns the English wording into Malay as the screens are drawn. --}}
+<script src="{{ asset('js/lang-ms.js') }}?v={{ filemtime(public_path('js/lang-ms.js')) }}"></script>
+@endif
 <script src="{{ asset('js/app.js') }}?v={{ filemtime(public_path('js/app.js')) }}"></script>
 </body>
 </html>

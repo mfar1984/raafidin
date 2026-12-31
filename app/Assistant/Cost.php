@@ -19,6 +19,11 @@ class Cost
             return null;
         }
 
+        // Some models cost more for a long prompt: the whole request is then charged at the higher prices.
+        if (isset($price['over']) && $reply->inputTokens > $price['over']['tokens']) {
+            $price = $price['over'];
+        }
+
         $read = (int) $reply->cacheReadTokens;
         $write = (int) $reply->cacheWriteTokens;
         $plain = max(0, $reply->inputTokens - $read - $write);

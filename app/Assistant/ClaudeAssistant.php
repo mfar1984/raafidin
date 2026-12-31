@@ -19,6 +19,7 @@ use Anthropic\Core\Exceptions\RateLimitException;
 use Anthropic\Core\Exceptions\ServiceUnavailableException;
 use Anthropic\Lib\Streaming\MessageAccumulator;
 use App\Models\ChatFile;
+use App\Support\Firm;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
@@ -126,18 +127,40 @@ class ClaudeAssistant implements Assistant
      */
     private function stream(Client $client, string $system, array $sent, bool $titles): iterable
     {
-        return $client->beta->messages->createStream(
-            maxTokens: config('assistant.max_tokens'),
-            messages: $sent,
-            model: config('assistant.model'),
-            system: $system,
-            outputConfig: ['effort' => config('assistant.effort')],
-            thinking: $titles ? ['type' => 'adaptive', 'display' => 'titles'] : ['type' => 'adaptive'],
+        return $client->beta->messages->createStream(...self::request($system, $sent, $titles));
+    }
+
+    /**
+     * What is sent to Claude, under the PHP SDK's names.
+     *
+     * @param  list<array<string, mixed>>  $sent
+     * @return array<string, mixed>
+     */
+    public static function request(string $system, array $sent, bool $titles): array
+    {
+        $model = Firm::model();
+        $request = [
+            'maxTokens' => config('assistant.max_tokens'),
+            'messages' => $sent,
+            'model' => $model,
+            'system' => $system,
+            'outputConfig' => ['effort' => config('assistant.effort')],
+            'thinking' => $titles ? ['type' => 'adaptive', 'display' => 'titles'] : ['type' => 'adaptive'],
             // Lets the API reuse the earlier part of the conversation at a lower price.
-            cacheControl: ['type' => 'ephemeral'],
-            fallbacks: 'default',
-            betas: $titles ? ['server-side-fallback-2026-07-01', 'thinking-display-titles-2026-12-01'] : ['server-side-fallback-2026-07-01'],
-        );
+            'cacheControl' => ['type' => 'ephemeral'],
+        ];
+        $betas = $titles ? ['thinking-display-titles-2026-12-01'] : [];
+
+        // If a safety check declines the request, the API asks another model. Haiku has no such fallback.
+        if (! str_contains($model, 'haiku')) {
+            $request['fallbacks'] = 'default';
+            $betas[] = 'server-side-fallback-2026-07-01';
+        }
+        if ($betas) {
+            $request['betas'] = $betas;
+        }
+
+        return $request;
     }
 
     /**

@@ -33,6 +33,16 @@ class UserFactory extends Factory
         ];
     }
 
+    public function admin(): static
+    {
+        return $this->state(fn (array $attributes) => ['role' => 'admin']);
+    }
+
+    public function partner(): static
+    {
+        return $this->state(fn (array $attributes) => ['role' => 'partner']);
+    }
+
     /**
      * Indicate that the model's email address should be unverified.
      */

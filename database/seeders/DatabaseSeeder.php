@@ -23,7 +23,7 @@ class DatabaseSeeder extends Seeder
 
         User::updateOrCreate(
             ['email' => strtolower($seed['email'])],
-            ['name' => $seed['name'], 'password' => $seed['password']],
+            ['name' => $seed['name'], 'password' => $seed['password'], 'role' => 'admin', 'active' => true],
         );
     }
 }

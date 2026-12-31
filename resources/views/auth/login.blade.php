@@ -73,6 +73,10 @@
   </div>
 </div>
 
+@if (\App\Support\Firm::get('general.lang') === 'ms' && is_file(public_path('js/lang-ms.js')))
+{{-- The interface in Bahasa Malaysia: this turns the English wording into Malay as the screens are drawn. --}}
+<script src="{{ asset('js/lang-ms.js') }}?v={{ filemtime(public_path('js/lang-ms.js')) }}"></script>
+@endif
 <script src="{{ asset('js/login.js') }}?v={{ filemtime(public_path('js/login.js')) }}"></script>
 </body>
 </html>

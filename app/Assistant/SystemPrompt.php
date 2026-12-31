@@ -2,6 +2,8 @@
 
 namespace App\Assistant;
 
+use App\Support\Firm;
+
 /**
  * The standing instructions Claude gets with every question.
  *
@@ -12,7 +14,8 @@ class SystemPrompt
 {
     public static function text(): string
     {
-        $firm = config('app.name');
+        $firm = Firm::name();
+        $house = self::house();
         $today = now()->format('j F Y');
 
         return <<<PROMPT
@@ -79,7 +82,51 @@ Last, if there are useful next steps, give up to three follow-up questions the l
 What must the letter of demand say?
 </next>
 
-Use these tags only as described, and do not give sources, documents or follow-up questions in any other form.
+Use these tags only as described, and do not give sources, documents or follow-up questions in any other form.{$house}
 PROMPT;
+    }
+
+    /**
+     * What the firm chose on the Settings screen, as a last section. Empty when nothing needs saying.
+     */
+    private static function house(): string
+    {
+        $g = Firm::group('general');
+        $ai = Firm::group('ai');
+        $lines = [];
+
+        $place = implode(', ', array_filter([$g['addr'], trim($g['postcode'].' '.$g['city']), $g['state']]));
+        $reach = array_filter([
+            'address' => $place, 'telephone' => $g['phone'], 'fax' => $g['fax'], 'email' => $g['email'], 'WhatsApp' => $g['wa'], 'website' => $g['web'], 'contact person' => $g['person'],
+        ]);
+        if ($reach) {
+            $lines[] = 'The firm\'s details, for letterheads and sign-offs: '.implode('; ', array_map(fn ($k, $v) => $k.' '.$v, array_keys($reach), $reach)).'. Use only these; put anything else you would need in [square brackets].';
+        }
+
+        $lines[] = 'Write dates as '.['long' => '31 December 2026', 'dmy' => '31/12/2026', 'iso' => '2026-12-31'][$g['datefmt']].' in drafts, unless the kind of document has its own form.';
+
+        if ($ai['anslang'] !== 'same') {
+            $lines[] = 'Reply in '.($ai['anslang'] === 'ms' ? 'Bahasa Malaysia' : 'English').', whatever language the question is in, unless the person asks for another in that question.';
+        }
+        $lines[] = match ($ai['courtlang']) {
+            'ms' => 'Write documents for filing in court in Bahasa Malaysia only.',
+            'en' => 'Write documents for filing in court in English only, and say in one sentence where the court would require Bahasa Malaysia.',
+            default => 'Write documents for filing in court in Bahasa Malaysia, followed by an English translation.',
+        };
+        $lines[] = match ($ai['draft']) {
+            'ask' => 'When asked for a draft, first ask the questions whose answers the draft depends on, and write it once they are answered.',
+            'always' => 'When asked for a draft, write it at once, with [square brackets] for what you were not told.',
+            default => 'When asked for a draft, write it at once, unless the person asks to talk it through first.',
+        };
+        if ($ai['kbfirst']) {
+            $lines[] = 'When files or a case folder come with the question, read them first and build the answer on them before turning to general sources.';
+        }
+        foreach (preg_split('/\R/', (string) $ai['rules']) as $rule) {
+            if (trim($rule) !== '') {
+                $lines[] = rtrim(trim($rule), '.').'.';
+            }
+        }
+
+        return "\n\n# This firm's rules\n\nThe firm set these on its Settings screen. Where one differs from what is said above, follow the firm's rule.\n\n- ".implode("\n- ", $lines);
     }
 }

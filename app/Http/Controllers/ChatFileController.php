@@ -21,7 +21,10 @@ class ChatFileController extends Controller
      */
     public function store(Request $request): JsonResponse
     {
-        return response()->json(self::keep($request)->summary(), 201);
+        $file = self::keep($request);
+        ActivityLog::record('Files', 'Uploaded a file', $file->name, $request->user());
+
+        return response()->json($file->summary(), 201);
     }
 
     /**
@@ -94,7 +97,7 @@ class ChatFileController extends Controller
      */
     public function destroy(Request $request, ChatFile $file): JsonResponse
     {
-        abort_unless($file->legal_case_id || $file->user_id === $request->user()->id, 404);
+        abort_unless(($file->legal_case_id && $file->legalCase?->openTo($request->user())) || $file->user_id === $request->user()->id, 404);
 
         if ($file->legal_case_id) {
             return response()->json(['message' => 'This file is in a case folder. Delete it from the folder.'], 409);
@@ -116,7 +119,7 @@ class ChatFileController extends Controller
         $user = $request->user();
 
         abort_unless(
-            $file->legal_case_id
+            ($file->legal_case_id && $file->legalCase?->openTo($user))
             || $file->user_id === $user->id
             || $file->messages()->whereHas('chat', fn ($q) => $q->where('user_id', $user->id))->exists(),
             404

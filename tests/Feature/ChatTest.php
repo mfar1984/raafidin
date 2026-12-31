@@ -219,6 +219,7 @@ class ChatTest extends TestCase
         $this->assertDatabaseHas('chat_messages', ['role' => 'assistant', 'cache_read_tokens' => 80000, 'cache_write_tokens' => 10000]);
 
         config(['assistant.myr_rate' => 4.5]);
+        app()->forgetInstance('firm.settings');
         $this->getJson('/chats/'.Chat::firstOrFail()->id)->assertJsonPath('turns.0.usage.usd', 0.146)->assertJsonPath('turns.0.usage.myr', 0.657);
     }
 

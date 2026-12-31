@@ -12,7 +12,7 @@ use Illuminate\Validation\Rules\Password;
 
 class UserPassword extends Command
 {
-    protected $signature = 'user:password {email : The email address the person signs in with}';
+    protected $signature = 'user:password {email : The email address the person signs in with} {--no-2fa : Also turn off their two-step verification, for a lost phone}';
 
     protected $description = 'Set a new password for someone, and sign them out everywhere. Use this when a password is forgotten.';
 
@@ -26,7 +26,7 @@ class UserPassword extends Command
             return self::FAILURE;
         }
 
-        $min = config('firm.password_min');
+        $min = (int) \App\Support\Firm::get('security.pwlen');
         $password = (string) $this->secret('New password (at least '.$min.' characters)');
 
         if (Validator::make(['password' => $password], ['password' => ['required', Password::min($min)]])->fails()) {
@@ -44,6 +44,9 @@ class UserPassword extends Command
         $user->password = $password;
         $user->setRememberToken(Str::random(60));
         $user->save();
+        if ($this->option('no-2fa')) {
+            $user->clearTwoFactor();
+        }
 
         if (config('session.driver') === 'database') {
             DB::table(config('session.table', 'sessions'))->where('user_id', $user->id)->delete();

@@ -12,7 +12,7 @@ use Illuminate\Validation\ValidationException;
 
 /**
  * The firm's cases: the register, each case's workflow and bundles, and its folder of documents.
- * Everyone who can sign in sees every case.
+ * Everyone who can sign in sees every case, unless the firm limits case folders to the people on each case.
  */
 class CaseController extends Controller
 {
@@ -25,7 +25,7 @@ class CaseController extends Controller
     public function index(): JsonResponse
     {
         return response()->json([
-            'cases' => LegalCase::with('files')->latest('updated_at')->latest('id')->get()->map->summary(),
+            'cases' => LegalCase::with('files', 'people')->openTo(request()->user())->latest('updated_at')->latest('id')->get()->map->summary(),
             'settings' => (object) FirmSetting::everything(),
         ]);
     }
@@ -35,7 +35,7 @@ class CaseController extends Controller
         $case = LegalCase::create($this->fields($request, true) + ['user_id' => $request->user()->id]);
         ActivityLog::record('Case', 'Registered a case', $case->name, $request->user());
 
-        return response()->json($case->load('files')->summary(), 201);
+        return response()->json($case->load('files', 'people')->summary(), 201);
     }
 
     /**
@@ -57,6 +57,21 @@ class CaseController extends Controller
         ActivityLog::record('Case', 'Deleted a case', $name, $request->user());
 
         return response()->json(['deleted' => true]);
+    }
+
+    /**
+     * Sets who is on the case. Only they, the admins and the partners open it while the firm limits case folders.
+     */
+    public function people(Request $request, LegalCase $case): JsonResponse
+    {
+        $user = $request->user();
+        abort_unless($user->isAdmin() || $user->role === 'partner' || $case->user_id === $user->id, 403, 'Only an admin, a partner or the person who registered the case can change who is on it.');
+
+        $data = $request->validate(['user_ids' => ['present', 'array', 'max:500'], 'user_ids.*' => ['integer', 'distinct', 'exists:users,id']]);
+        $case->people()->sync($data['user_ids']);
+        ActivityLog::record('Case', 'Changed who is on a case', $case->name.': '.count($data['user_ids']).' '.(count($data['user_ids']) === 1 ? 'person' : 'people'), $user);
+
+        return response()->json(['people' => $case->people()->pluck('users.id')->all()]);
     }
 
     /**
@@ -96,7 +111,10 @@ class CaseController extends Controller
         $value = $this->json($request->validate(['value' => ['required', 'string']])['value'], 'value') ?? [];
 
         FirmSetting::updateOrCreate(['key' => $key], ['value' => $value]);
-        ActivityLog::record('Settings', $key === 'templates' ? 'Changed the workflow templates' : 'Changed the working days', '', $request->user());
+        // Each change to a template is written to the log by the screen, with the name of the step or template.
+        if ($key !== 'templates') {
+            ActivityLog::record('Settings', 'Changed the working days', '', $request->user());
+        }
 
         return response()->json(['saved' => true]);
     }

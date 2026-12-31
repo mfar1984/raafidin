@@ -210,7 +210,7 @@ a.attached:hover { border-color: var(--ink); }
 .picked li + li { border-top: 1px solid var(--line); }
 .picked li span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dialog label { display: block; margin-top: 1.1rem; font-size: .9rem; font-weight: 600; }
-.dialog input[type="text"] {
+.dialog input[type="text"], .dialog input[type="password"], .dialog input[type="email"] {
   width: 100%; height: 2.9rem; margin-top: .35rem; padding: 0 .85rem;
   border: 1.5px solid var(--ink); border-radius: 10px; font-size: 1rem;
 }
@@ -917,3 +917,29 @@ body.can-panel .rail .toggle { visibility: visible; }
 .status time { margin-left: auto; font-variant-numeric: tabular-nums; font-size: .85rem; white-space: nowrap; }
 /* What an answer used, under it. */
 .usage { margin-top: 1.1rem; color: var(--muted); font-size: .8rem; line-height: 1.45; }
+
+/* ---------- People, sign-in and the firm's notice ---------- */
+.banner {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 60;
+  padding: .5rem 1rem; background: var(--ink); color: #fff; text-align: center; font-size: .88rem; font-weight: 500;
+}
+body.has-banner { padding-top: var(--banner, 2.25rem); }
+body.has-banner .rail, body.has-banner .panel { top: var(--banner, 2.25rem); }
+.set-lock { margin: 0 0 1.25rem; padding: .7rem .9rem; background: var(--wash); border-radius: 8px; font-size: .92rem; color: var(--ink-2); }
+.set-panel :disabled { cursor: default; }
+.set-panel input:disabled, .set-panel select:disabled, .set-panel textarea:disabled { background: var(--wash); color: var(--ink-2); opacity: 1; }
+.fact-row .kb-actions { display: inline-flex; flex-wrap: wrap; gap: .5rem; }
+a.btn { display: inline-flex; align-items: center; text-decoration: none; color: inherit; }
+.tbl.slim { margin-top: .75rem; max-width: 34rem; }
+.qr { display: grid; place-items: center; margin: 1rem 0 .25rem; }
+.qr svg { width: 11rem; height: 11rem; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+.dialog .key { font-weight: 600; letter-spacing: .06em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.dialog select { width: 100%; }
+.pick-list { display: grid; gap: .35rem; max-height: 18rem; margin-top: 1rem; overflow: auto; }
+.pick-list .check { margin: 0; }
+.hist li { display: flex; align-items: center; gap: .75rem; border-bottom: 1px solid var(--line); }
+.hist li > button:first-child { flex: 1; min-width: 0; border-bottom: 0; }
+.hist button.icon-btn { width: 2.1rem; height: 2.1rem; flex: none; display: inline-grid; place-items: center; padding: 0; margin: 0; border: 1px solid var(--line); border-radius: 8px; }
+.hist button.icon-btn:hover { border-color: var(--ink); }
+.login-back { margin-top: 1.25rem; font-size: .92rem; }
+.login-back a { color: inherit; text-underline-offset: 3px; }

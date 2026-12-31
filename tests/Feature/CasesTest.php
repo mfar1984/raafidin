@@ -127,7 +127,7 @@ class CasesTest extends TestCase
 
     public function test_the_firm_settings_are_saved_and_come_back(): void
     {
-        $user = $this->user();
+        $user = User::factory()->admin()->create();
 
         $this->actingAs($user)->getJson('/cases')->assertOk()->assertJsonPath('settings', []);
 
@@ -142,7 +142,8 @@ class CasesTest extends TestCase
             ->assertJsonPath('settings.workdays.holidays', ['2027-01-01']);
 
         // Deleting every template is a saved choice too: it comes back as an empty list, not as "never saved".
-        $this->putJson('/settings/firm/templates', ['value' => '[]'])->assertOk();
+        $this->putJson('/settings/firm/templates', ['value' => '[]'])->assertForbidden();
+        $this->actingAs($user)->putJson('/settings/firm/templates', ['value' => '[]'])->assertOk();
         $this->assertSame([], FirmSetting::everything()['templates']);
     }
 

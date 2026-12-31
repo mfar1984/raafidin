@@ -3,7 +3,9 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
@@ -24,6 +26,30 @@ class LegalCase extends Model
     public function files(): HasMany
     {
         return $this->hasMany(ChatFile::class)->latest('id');
+    }
+
+    /**
+     * The people added to the case. They matter only while the firm limits case folders to them.
+     */
+    public function people(): BelongsToMany
+    {
+        return $this->belongsToMany(User::class);
+    }
+
+    /**
+     * May this person open the case? Everyone may, unless the firm limits case folders to the people on each case.
+     * Then it is the admins, the partners, whoever registered the case, and the people added to it.
+     */
+    public function openTo(User $user): bool
+    {
+        return $user->seesEveryCase() || $this->user_id === $user->id || $this->people()->whereKey($user->id)->exists();
+    }
+
+    public function scopeOpenTo(Builder $query, User $user): void
+    {
+        if (! $user->seesEveryCase()) {
+            $query->where(fn (Builder $q) => $q->where('user_id', $user->id)->orWhereHas('people', fn (Builder $p) => $p->whereKey($user->id)));
+        }
     }
 
     /**
@@ -102,6 +128,8 @@ class LegalCase extends Model
             'flow' => $this->flow,
             'bundles' => $this->bundles ?? [],
             'files' => $this->files->map->summary()->all(),
+            'owner' => $this->user_id,
+            'people' => $this->people->pluck('id')->all(),
         ];
     }
 }

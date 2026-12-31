@@ -10,7 +10,7 @@ use Illuminate\Validation\Rules\Password;
 
 class UserCreate extends Command
 {
-    protected $signature = 'user:create {email : The email address the person signs in with} {--name= : Their name, as shown in the activity log}';
+    protected $signature = 'user:create {email : The email address the person signs in with} {--name= : Their name, as shown in the activity log} {--role= : admin, partner or staff. The first person added is an admin}';
 
     protected $description = 'Add a person who can sign in. The password is typed here and never shown.';
 
@@ -33,20 +33,29 @@ class UserCreate extends Command
             return self::FAILURE;
         }
 
+        // The first person looks after the app, so there is always someone who can add the others.
+        $role = $this->option('role') ?: (User::exists() ? 'staff' : 'admin');
+        if (! isset(User::ROLES[$role])) {
+            $this->error('The role is admin, partner or staff. Nothing was saved.');
+
+            return self::FAILURE;
+        }
+
         User::create([
             'name' => $this->option('name') ?: Str::before($email, '@'),
             'email' => $email,
             'password' => $password,
+            'role' => $role,
         ]);
 
-        $this->info('Added. '.$email.' can now sign in.');
+        $this->info('Added. '.$email.' can now sign in as '.User::ROLES[$role].'.');
 
         return self::SUCCESS;
     }
 
     private function askPassword(): ?string
     {
-        $min = config('firm.password_min');
+        $min = (int) \App\Support\Firm::get('security.pwlen');
         $password = (string) $this->secret('Password (at least '.$min.' characters)');
 
         if (Validator::make(['password' => $password], ['password' => ['required', Password::min($min)]])->fails()) {

@@ -1,21 +1,31 @@
 <?php
 
+use App\Http\Controllers\AccountController;
 use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\CaseController;
 use App\Http\Controllers\ChatController;
 use App\Http\Controllers\ChatFileController;
+use App\Http\Controllers\PeopleController;
+use App\Http\Controllers\SettingsController;
+use App\Support\Firm;
 use Illuminate\Support\Facades\Route;
 
 Route::middleware('guest')->group(function () {
     Route::get('/login', [LoginController::class, 'create'])->name('login');
     Route::post('/login', [LoginController::class, 'store']);
+    // The second step, for a person who turned on two-step verification.
+    Route::get('/login/code', [LoginController::class, 'code'])->name('login.code');
+    Route::post('/login/code', [LoginController::class, 'verify']);
 });
 
-Route::middleware('auth')->group(function () {
-    // The app's screens. Never kept by the browser, so Back after signing out shows nothing.
-    Route::get('/', fn () => response()->view('app')->header('Cache-Control', 'no-store'))->name('home');
+Route::middleware(['auth', 'role:active'])->group(function () {
+    // Never kept by the browser, so the Back button cannot show the app after signing out.
+    Route::get('/', fn () => response()->view('app', ['boot' => [
+        'user' => request()->user()->summary() + ['manage' => request()->user()->canManage(), 'admin' => request()->user()->isAdmin()],
+        'settings' => Firm::everything(),
+    ]])->header('Cache-Control', 'no-store'))->name('home');
 
-    // Called now and then while the app is in use, so the session does not end under an active user.
+    // Tells the server the person is still at work, so the session lasts as long as the open app.
     Route::get('/ping', fn () => response()->noContent());
 
     Route::get('/chats', [ChatController::class, 'index']);
@@ -25,14 +35,43 @@ Route::middleware('auth')->group(function () {
     Route::delete('/chats/files/{file}', [ChatFileController::class, 'destroy'])->whereNumber('file');
     Route::get('/chats/{chat}', [ChatController::class, 'show'])->whereNumber('chat');
     Route::patch('/chats/{chat}', [ChatController::class, 'update'])->whereNumber('chat');
+    Route::delete('/chats/{chat}', [ChatController::class, 'destroy'])->whereNumber('chat');
 
     Route::get('/cases', [CaseController::class, 'index']);
     Route::post('/cases', [CaseController::class, 'store']);
-    Route::put('/cases/{case}', [CaseController::class, 'update'])->whereNumber('case');
-    Route::delete('/cases/{case}', [CaseController::class, 'destroy'])->whereNumber('case');
-    Route::post('/cases/{case}/files', [CaseController::class, 'storeFile'])->whereNumber('case');
-    Route::delete('/cases/{case}/files/{file}', [CaseController::class, 'destroyFile'])->whereNumber(['case', 'file']);
-    Route::put('/settings/firm/{key}', [CaseController::class, 'saveSetting']);
+    Route::middleware('case.open')->group(function () {
+        Route::put('/cases/{case}', [CaseController::class, 'update'])->whereNumber('case');
+        Route::delete('/cases/{case}', [CaseController::class, 'destroy'])->whereNumber('case');
+        Route::put('/cases/{case}/people', [CaseController::class, 'people'])->whereNumber('case');
+        Route::post('/cases/{case}/files', [CaseController::class, 'storeFile'])->whereNumber('case');
+        Route::delete('/cases/{case}/files/{file}', [CaseController::class, 'destroyFile'])->whereNumber(['case', 'file']);
+    });
+
+    // A person's own sign-in.
+    Route::post('/account/password', [AccountController::class, 'password']);
+    Route::post('/account/2fa/start', [AccountController::class, 'twoFactorStart']);
+    Route::post('/account/2fa/confirm', [AccountController::class, 'twoFactorConfirm']);
+    Route::post('/account/2fa/codes', [AccountController::class, 'twoFactorCodes']);
+    Route::post('/account/2fa/off', [AccountController::class, 'twoFactorOff']);
+
+    Route::get('/people', [PeopleController::class, 'index']);
+    Route::post('/activity', [SettingsController::class, 'activity']);
+
+    // The firm's settings, the log and backups: for the people the firm trusts with them.
+    Route::middleware('role:manage')->group(function () {
+        Route::put('/settings/firm/{key}', [CaseController::class, 'saveSetting']);
+        Route::put('/settings/{group}', [SettingsController::class, 'save'])->whereIn('group', Firm::GROUPS);
+        Route::get('/settings/state', [SettingsController::class, 'show']);
+        Route::get('/settings/log', [SettingsController::class, 'log']);
+        Route::get('/settings/log/download', [SettingsController::class, 'logDownload']);
+        Route::post('/settings/backup', [SettingsController::class, 'backup']);
+    });
+
+    Route::middleware('role:admin')->group(function () {
+        Route::post('/people', [PeopleController::class, 'store']);
+        Route::put('/people/{user}', [PeopleController::class, 'update'])->whereNumber('user');
+        Route::get('/settings/backup/download', [SettingsController::class, 'backupDownload']);
+    });
 
     Route::post('/logout', [LoginController::class, 'destroy'])->name('logout');
 });

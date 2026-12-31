@@ -15,7 +15,10 @@
     user: '<circle cx="12" cy="8" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/>',
     chev: '<path d="m6 9 6 6 6-6"/>'
   };
-  let firm = 'A.R Majidi & Co';
+  const boot = JSON.parse(document.getElementById('boot').textContent);
+  const me = boot.user;
+  let settings = boot.settings;
+  let firm = settings.general.firm;
   const who = kind => el('div', 'who ' + kind, kind === 'you'
     ? '<span class="av you">' + svg(ICON.user) + '</span>You'
     : '<span class="av ai holo" aria-hidden="true"><span>ARM</span></span>' + esc(firm) + ' assistant');
@@ -25,10 +28,16 @@
   const ago = n => new Date(Date.now() - n * DAY);
   const startOf = d => new Date(d).setHours(0, 0, 0, 0);
   const daysAgo = d => Math.round((startOf(new Date()) - startOf(d)) / DAY);
-  const fmtDate = d => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+  const pad2 = n => String(n).padStart(2, '0');
+  const dateIn = (d, f) => f === 'dmy' ? pad2(d.getDate()) + '/' + pad2(d.getMonth() + 1) + '/' + d.getFullYear()
+    : f === 'iso' ? d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate())
+    : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+  const timeIn = (d, f) => f === '24' ? pad2(d.getHours()) + ':' + pad2(d.getMinutes()) : ((d.getHours() % 12) || 12) + ':' + pad2(d.getMinutes()) + ' ' + (d.getHours() < 12 ? 'AM' : 'PM');
+  const fmtDate = d => dateIn(new Date(d), settings.general.datefmt);
+  const clock = d => timeIn(d, settings.general.timefmt);
   const relDay = d => { const n = daysAgo(d); return n <= 0 ? 'Today' : n === 1 ? 'Yesterday' : fmtDate(d); };
   const groupOf = d => { const n = daysAgo(d); return n <= 0 ? 'Today' : n === 1 ? 'Yesterday' : n <= 7 ? 'Previous 7 days' : 'Earlier'; };
-  const sizeOf = b => b < 1048576 ? Math.max(1, Math.round(b / 1024)) + ' KB' : (b / 1048576).toFixed(1) + ' MB';
+  const sizeOf = b => b < 1048576 ? Math.max(b ? 1 : 0, Math.round(b / 1024)) + ' KB' : b < 1073741824 ? (b / 1048576).toFixed(1) + ' MB' : (b / 1073741824).toFixed(1) + ' GB';
 
   /* ---------- The firm's cases and the person's chats, both kept on the server ---------- */
   let seq = 100;
@@ -396,6 +405,24 @@
     if (!res.ok) throw new Error('HTTP ' + res.status);
     return res.json();
   }
+  /* Like sendJson, but hands back the server's answer either way, for a form that shows what was wrong. */
+  async function callJson(method, url, body) {
+    const headers = { 'Accept': 'application/json', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrf };
+    if (method !== 'POST') { headers['X-HTTP-Method-Override'] = method; body = Object.assign({ _method: method }, body); }
+    let res;
+    try { res = await fetch(url, { method: 'POST', credentials: 'same-origin', body: JSON.stringify(body), headers: headers }); }
+    catch (err) { return { ok: false, status: 0, data: {} }; }
+    if (signedOut(res)) { location.reload(); return { ok: false, status: 401, data: {} }; }
+    let data = {};
+    try { data = await res.json(); } catch (err) { /* not JSON: the caller's own words are used */ }
+    return { ok: res.ok, status: res.status, data: data || {} };
+  }
+  /* The first thing the server said was wrong, or the words given when it said nothing useful. */
+  const firstError = (r, fallback) => {
+    const errs = r.data && r.data.errors;
+    if (errs && Object.keys(errs).length) return errs[Object.keys(errs)[0]][0];
+    return r.data && r.data.message && (r.status === 403 || r.status === 409 || r.status === 422) ? r.data.message : fallback;
+  };
   /* Reads the pieces of an answer as the server sends them. */
   async function readEvents(res, on) {
     const reader = res.body.getReader(), dec = new TextDecoder();
@@ -942,7 +969,7 @@
     const t = templates.find(x => x.id === +$('#case-tpl').value);
     if (t) startFlow(c, t);
     go.disabled = true; err.hidden = true;
-    try { c.id = (await sendJson('POST', '/cases', casePayload(c))).id; }
+    try { const made = await sendJson('POST', '/cases', casePayload(c)); c.id = made.id; c.owner = made.owner; c.people = made.people || []; }
     catch (x) { err.textContent = 'The case could not be saved. Check the connection, then try again.'; err.hidden = false; go.disabled = false; return; }
     go.disabled = false;
     c.saved = snapshot(c);
@@ -966,7 +993,9 @@
         const sub = plural(c.questions, 'question') + (c.archived ? ', earlier part archived' : '');
         const li = el('li'); const b = el('button'); b.type = 'button'; b.dataset.chat = c.id;
         b.innerHTML = '<span><span class="h-title">' + esc(c.title) + '</span><span class="h-sub">' + esc(sub) + '</span></span><span class="row-meta">' + fmtDate(c.at) + '</span>';
-        li.append(b); ul.append(li);
+        const del = el('button', 'icon-btn', svg(GLYPH.bin)); del.type = 'button'; del.dataset.del = c.id;
+        del.setAttribute('aria-label', 'Delete ' + c.title); del.title = 'Delete this chat';
+        li.append(b, del); ul.append(li);
       });
       sec.append(h, ul); box.append(sec);
     });
@@ -1351,7 +1380,10 @@
     bin: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
     up: '<path d="M12 19V5M6 11l6-6 6 6"/>',
     down: '<path d="M12 5v14M6 13l6 6 6-6"/>',
-    check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>'
+    check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+    phone: '<rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 17.5h2"/>',
+    power: '<path d="M12 4v8"/><path d="M7.500 6.800a7 7 0 1 0 9 0"/>',
+    people: '<circle cx="9" cy="8" r="3.200"/><path d="M3 20a6 6 0 0 1 12 0"/><path d="M16 5.200a3.200 3.200 0 0 1 0 5.600M17.500 14.500A6 6 0 0 1 21 20"/>'
   };
   const iconBtn = (attr, act, icon, label, id, off) => '<button type="button" class="icon-btn" data-' + attr + '="' + act + '" data-id="' + id + '" aria-label="' + label + '" title="' + label + '"' + (off ? ' disabled' : '') + '>' + svg(GLYPH[icon]) + '</button>';
   const options = (list, sel) => list.map(o => '<option value="' + esc(o[0]) + '"' + (String(o[0]) === String(sel) ? ' selected' : '') + '>' + esc(o[1]) + '</option>').join('');
@@ -1366,8 +1398,9 @@
 
   const confirmDlg = $('#confirm-dialog');
   let confirmFn = null;
-  function askConfirm(title, text, fn) {
+  function askConfirm(title, text, fn, label) {
     $('#confirm-title').textContent = title; $('#confirm-text').textContent = text;
+    $('#confirm-yes').textContent = label || 'Delete';
     confirmFn = fn; confirmDlg.showModal();
   }
   $('#confirm-no').addEventListener('click', () => confirmDlg.close());
@@ -1629,7 +1662,7 @@
      The server keeps each case with its workflow and bundles, as this screen builds them. A change is saved a moment after it is made. */
   function reviveCase(k) {
     const c = { id: k.id, name: k.name, client: k.client || '', authority: k.authority || '', number: k.number || '', updated: new Date(k.updated),
-      files: (k.files || []).map(caseFile), flow: k.flow || null, bundles: k.bundles || [] };
+      files: (k.files || []).map(caseFile), flow: k.flow || null, bundles: k.bundles || [], owner: k.owner || null, people: k.people || [] };
     const f = c.flow;
     if (f) {
       f.started = new Date(f.started); f.added = f.added || []; f.steps = f.steps || [];
@@ -1780,6 +1813,7 @@
       '</dl></div>' +
       '<div class="kb-actions"><button type="button" class="btn tall" data-c="folder">Open case folder (' + plural(c.files.length, 'file') + ')</button>' +
       '<button type="button" class="btn tall" data-c="chat"' + (c.files.some(x => x.id) ? '' : ' disabled') + '>Start a chat with this case</button>' +
+      (mayPickPeople(c) ? '<button type="button" class="btn tall" data-c="people">People on this case (' + (c.people || []).length + ')</button>' : '') +
       '<button type="button" class="btn tall" data-c="del" data-id="' + c.id + '">Delete case</button></div></div>' +
       '<div class="tabs case-tabs" role="tablist" aria-label="Parts of this case">' +
         '<button type="button" role="tab" data-c="tab" data-id="flow" aria-selected="' + (tab === 'flow') + '">Workflow</button>' +
@@ -1914,9 +1948,10 @@
             '</tbody></table>' + (idb ? '<p class="help">Parts follow what is agreed with the other side, so a lawyer sets them. Rows are kept in part order: A, B, C, then rows with no part.</p>' : '')
           : '<p class="empty">No documents yet. Add them from the case folder.</p>') +
         '<div class="b-foot"><button type="button" class="btn-solid" id="b-generate" data-c="b-gen">Mark as final</button>' +
+          '<button type="button" class="btn tall" data-c="b-pdf"' + (b.rows.length ? '' : ' disabled') + '>Download the whole bundle (PDF)</button>' +
           '<button type="button" class="btn tall" data-c="b-doc"' + (b.rows.length ? '' : ' disabled') + '>Download cover and index (Word)</button>' +
           '<span class="set-status" id="b-hint" role="status"></span></div>' +
-        '<p class="help">The cover and index download as a Word file. The page count is filled in where a PDF states it; set the others by hand. Joining the documents into one page-numbered PDF is not built yet.</p>' +
+        '<p class="help">The whole bundle downloads as one PDF: the cover and index, then every document in this order, with the page number at the foot of each page. It takes PDFs and pictures; save a Word or Excel file as a PDF first. The cover and index alone download as a Word file.</p>' +
       '</div><aside class="bundle-side" aria-label="Preview of the cover and index"><h3>Preview</h3><div class="paper" id="b-paper"></div></aside></div>';
   }
   /* The cover and index, as they will be printed. Used for the preview and for the Word download. */
@@ -1966,6 +2001,131 @@
     setTimeout(() => URL.revokeObjectURL(url), 2000);
     flash(btn, 'Downloaded');
   }
+  /* The library that writes PDFs is large, so it is fetched the first time a bundle is joined. */
+  let pdfLib = null;
+  function loadPdfLib() {
+    if (window.PDFLib) return Promise.resolve(window.PDFLib);
+    if (!pdfLib) pdfLib = new Promise((ok, fail) => {
+      const sc = el('script'); sc.src = document.body.dataset.pdflib;
+      sc.onload = () => ok(window.PDFLib);
+      sc.onerror = () => { pdfLib = null; fail(new Error('The PDF writer did not load')); };
+      document.head.append(sc);
+    });
+    return pdfLib;
+  }
+  /* The built-in PDF fonts draw Latin letters only. Anything else becomes a question mark, so one odd character cannot stop a bundle. */
+  const pdfText = t => String(t == null ? '' : t).replace(/[\u2018\u2019]/g, "'").replace(/[\u201C\u201D]/g, '"').replace(/[\u2013\u2014]/g, '-').replace(/\s+/g, ' ').replace(/[^\x20-\x7E\xA1-\xFF]/g, '?');
+  /* Joins the bundle into one PDF: cover and index, then each document, numbered from the bundle's first page number. */
+  async function downloadBundlePdf(c, b, btn) {
+    const say = t => { const hint = $('#b-hint'); if (hint) hint.textContent = t; };
+    btn.disabled = true;
+    try {
+      say('Getting ready.');
+      const L = await loadPdfLib();
+      const out = await L.PDFDocument.create();
+      const plain = await out.embedFont(L.StandardFonts.TimesRoman), bold = await out.embedFont(L.StandardFonts.TimesRomanBold);
+      const A4 = [595.28, 841.89], M = 64, W = A4[0] - 2 * M, black = L.rgb(0, 0, 0);
+
+      /* Every document is read first. One that cannot go in stops the bundle: a bundle with a gap is worse than none. */
+      const groups = [], problems = [];
+      for (let i = 0; i < b.rows.length; i++) {
+        const r = b.rows[i], f = c.files.find(x => x.id === r.fileId), name = '“' + (r.desc || r.file) + '”', made = [];
+        say('Reading document ' + (i + 1) + ' of ' + b.rows.length + '.');
+        if (!f) problems.push(name + ' is no longer in the case folder');
+        else if (f.kind !== 'pdf' && f.kind !== 'image') problems.push(name + ' is not a PDF or a picture. Save it as a PDF, add that to the case folder and use it here');
+        else {
+          const res = await fetch('/chats/files/' + f.id, { credentials: 'same-origin' });
+          if (!res.ok) problems.push(name + ' could not be fetched from the server');
+          else {
+            const bytes = await res.arrayBuffer();
+            try {
+              if (f.kind === 'pdf') { const src = await L.PDFDocument.load(bytes); (await out.copyPages(src, src.getPageIndices())).forEach(pg => made.push(pg)); }
+              else made.push({ image: /\.png$/i.test(f.name) ? await out.embedPng(bytes) : await out.embedJpg(bytes) });
+            } catch (err) {
+              problems.push(name + (f.kind === 'pdf' ? ' is locked with a password or damaged. Print it to a new PDF and use that' : ' could not be read as a picture'));
+            }
+          }
+        }
+        groups.push(made);
+      }
+      if (problems.length) { say('The bundle was not made. ' + problems.join('. ') + '.'); return; }
+
+      /* The index must give the real page counts, so they are taken from the documents themselves. */
+      let fixed = 0;
+      b.rows.forEach((r, i) => { if (+r.pages !== groups[i].length) { r.pages = groups[i].length; fixed++; } });
+      const ranges = pageRanges(b), idb = b.type === 'idb';
+
+      say('Writing the cover and index.');
+      let page = out.addPage(A4), y = A4[1] - M;
+      const wrap = (text, font, size, width) => {
+        const lines = []; let line = '';
+        pdfText(text).split(' ').forEach(w => { const t = line ? line + ' ' + w : w; if (!line || font.widthOfTextAtSize(t, size) <= width) line = t; else { lines.push(line); line = w; } });
+        lines.push(line);
+        return lines;
+      };
+      const centre = (text, font, size, gap) => {
+        wrap(text, font, size, W).forEach(line => { page.drawText(line, { x: M + (W - font.widthOfTextAtSize(line, size)) / 2, y: y - size, size: size, font: font, color: black }); y -= size + 5; });
+        y -= gap == null ? 8 : gap;
+      };
+      centre((b.court || '[Mahkamah]').toUpperCase(), plain, 12);
+      centre(b.number ? 'NO. KES: ' + b.number : '[No. kes]', plain, 12, 16);
+      centre('ANTARA', plain, 12); centre(b.p1 || '[Pihak pertama]', bold, 12);
+      centre('DAN', plain, 12); centre(b.p2 || '[Pihak kedua]', bold, 12, 24);
+      centre(bundleTitle(b).toUpperCase(), bold, 13, 22);
+      centre('INDEKS', bold, 12, 10);
+      const cols = [38, W - 38 - 76 - 84, 76, 84], size = 11, lead = size + 3;
+      const rowOut = (cells, font, span) => {
+        const widths = span ? [W] : cols, lines = cells.map((t, i) => wrap(t, font, size, widths[i] - 12));
+        const h = Math.max.apply(null, lines.map(l => l.length)) * lead + 9;
+        if (y - h < M) { page = out.addPage(A4); y = A4[1] - M; }
+        let x = M;
+        widths.forEach((w, i) => {
+          page.drawRectangle({ x: x, y: y - h, width: w, height: h, borderColor: black, borderWidth: 0.75 });
+          lines[i].forEach((line, k) => page.drawText(line, { x: span ? x + (w - font.widthOfTextAtSize(line, size)) / 2 : x + 6, y: y - 5 - size - k * lead, size: size, font: font, color: black }));
+          x += w;
+        });
+        y -= h;
+      };
+      const dmy = v => v ? v.split('-').reverse().join('.') : '';
+      rowOut(['Bil.', 'Keterangan Dokumen', 'Tarikh', 'Muka Surat'], bold);
+      let n = 0;
+      const line = r => { const g = ranges[b.rows.indexOf(r)]; rowOut([String(++n), r.desc || r.file, dmy(r.date), g[0] === g[1] ? String(g[0]) : g[0] + ' - ' + g[1]], plain); };
+      if (idb) ['A', 'B', 'C', ''].forEach(part => {
+        const rows = b.rows.filter(r => r.part === part); if (!rows.length) return;
+        if (part) rowOut(['BAHAGIAN ' + part], bold, true);
+        rows.forEach(line);
+      }); else b.rows.forEach(line);
+
+      say('Numbering the pages.');
+      let no = Math.max(1, parseInt(b.start, 10) || 1);
+      groups.forEach(made => made.forEach(item => {
+        let pg;
+        if (item.image) {
+          pg = out.addPage(A4);
+          const k = Math.min((A4[0] - 72) / item.image.width, (A4[1] - 110) / item.image.height, 1), w = item.image.width * k, h = item.image.height * k;
+          pg.drawImage(item.image, { x: (A4[0] - w) / 2, y: (A4[1] - h) / 2 + 10, width: w, height: h });
+        } else pg = out.addPage(item);
+        /* The number sits at the foot of the page, on a white patch so it reads over a scan. */
+        const label = String(no++), fs = 11, tw = bold.widthOfTextAtSize(label, fs), box = pg.getCropBox(), x = box.x + (box.width - tw) / 2, base = box.y + 18;
+        pg.drawRectangle({ x: x - 5, y: base - 4, width: tw + 10, height: fs + 7, color: L.rgb(1, 1, 1) });
+        pg.drawText(label, { x: x, y: base, size: fs, font: bold, color: black });
+      }));
+
+      out.setTitle(pdfText(bundleTitle(b))); out.setCreator(pdfText(firm));
+      const url = URL.createObjectURL(new Blob([await out.save()], { type: 'application/pdf' }));
+      const a = el('a'); a.href = url; a.download = bundleTitle(b) + '.pdf';
+      document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+      logEvent('Case', 'Downloaded a bundle as PDF', c.name + ': ' + bundleTitle(b) + ', ' + (no - Math.max(1, parseInt(b.start, 10) || 1)) + ' pages');
+      if (fixed) { c.updated = new Date(); renderCases(); }
+      say('Downloaded: ' + plural(no - Math.max(1, parseInt(b.start, 10) || 1), 'page') + ' after the index.' + (fixed ? ' The page count of ' + plural(fixed, 'document') + ' was corrected from the file itself, so check the index once more.' : ''));
+    } catch (err) {
+      say('The bundle could not be made. Check the connection, then try again.');
+    } finally {
+      const again = $('[data-c="b-pdf"]', caseBody); if (again) again.disabled = false;
+      btn.disabled = false;
+    }
+  }
   caseBody.addEventListener('input', e => {
     const t = e.target, key = t.dataset.b; if (!key) return;
     const c = curCase(), b = curBundle(); if (!b) return;
@@ -2006,6 +2166,7 @@
     if (a === 'back') { caseView = { name: 'list' }; renderCases(); return; }
     if (a === 'del') { deleteCase(cases.find(x => x.id === id)); return; }
     const c = curCase(); if (!c) return;
+    if (a === 'people') { openMembers(c); return; }
     if (a === 'tab') { caseView.tab = btn.dataset.id; caseView.bundle = 0; choosing = 0; renderCases(); return; }
     if (a === 'folder') { show('kb'); kbView = { name: 'case', id: c.id }; renderKb(); window.scrollTo(0, 0); return; }
     if (a === 'chat') { newChat(); addAttachment({ type: 'folder', caseId: c.id, name: c.name, count: c.files.filter(x => x.id).length }); return; }
@@ -2033,6 +2194,7 @@
       if (a === 'b-add') { openBundleFiles(c, b); return; }
       if (a === 'b-gen') { generateBundle(c, b); return; }
       if (a === 'b-doc') { downloadIndex(b, btn); return; }
+      if (a === 'b-pdf') { downloadBundlePdf(c, b, btn); return; }
       if (a === 'b-sort') { const rank = x => (b.type === 'idb' ? (x.part || 'Z') : '') + (x.date || '9999'); b.rows.sort((x, y) => rank(x) < rank(y) ? -1 : rank(x) > rank(y) ? 1 : 0); b.generated = null; renderCases(); return; }
       if (a === 'b-up' && i > 0) { b.rows.splice(i - 1, 0, b.rows.splice(i, 1)[0]); b.generated = null; renderCases(); return; }
       if (a === 'b-down' && i > -1 && i < b.rows.length - 1) { b.rows.splice(i + 1, 0, b.rows.splice(i, 1)[0]); b.generated = null; renderCases(); return; }
@@ -2077,7 +2239,9 @@
       $('#' + t.getAttribute('aria-controls')).hidden = !on;
     });
     if (focus) tab.focus();
-    if (tab.id === 'tab-log') renderLog();
+    if (tab.id === 'tab-log') renderLog(true);
+    if (tab.id === 'tab-people') renderPeople();
+    if (tab.id === 'tab-security' || tab.id === 'tab-ai') loadState();
     if (tab.id === 'tab-templates') { tplView = { name: 'list' }; renderTemplates(); }
   }
   tabs.forEach((t, i) => {
@@ -2085,11 +2249,13 @@
     t.addEventListener('keydown', e => {
       if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
       e.preventDefault();
-      selectTab(tabs[(i + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length], true);
+      const live = tabs.filter(x => !x.hidden), at = live.indexOf(t);
+      selectTab(live[(at + (e.key === 'ArrowRight' ? 1 : live.length - 1)) % live.length], true);
     });
   });
 
-  /* ---------- Settings: forms. Changes are held until Save, and each save is written to the log. ---------- */
+  /* ---------- Settings: forms. Each tab is saved on the server, which also decides who may change it. ---------- */
+  const canManage = !!me.manage;
   const nameOf = c => c.dataset.name || (c.labels && c.labels[0] ? c.labels[0].textContent.replace('*', '').trim() : c.id);
   function setError(c, text) {
     let err = c.parentNode.querySelector('.f-err');
@@ -2098,99 +2264,175 @@
     err.textContent = text;
     c.setAttribute('aria-invalid', 'true'); c.setAttribute('aria-describedby', err.id);
   }
+  const showErr = (sel, text) => { const p = $(sel); p.textContent = text || ''; p.hidden = !text; };
+  const GROUP_OF = { 'set-general': 'general', 'set-security': 'security', 'set-ai': 'ai' };
+  /* Puts the saved values into a tab's fields. A field is found by its name: "timeout" is #s-timeout. */
+  function fillForm(group) {
+    const v = settings[group];
+    Object.keys(v).forEach(k => {
+      if (k === 'draft') { const r = $('input[name="s-draft"][value="' + v[k] + '"]'); if (r) r.checked = true; return; }
+      const c = $('#s-' + k); if (!c) return;
+      if (c.type === 'checkbox') { c.checked = !!v[k]; return; }
+      const val = v[k] == null ? '' : String(v[k]);
+      /* A value set in the server's own file may not be one of the choices; it is shown as it is. */
+      if (c.tagName === 'SELECT' && !Array.from(c.options).some(o => o.value === val)) c.add(new Option(k === 'archive' ? Math.round(+val * 1000).toLocaleString('en') + ' tokens (set on the server)' : k === 'timeout' ? val + ' minutes (set on the server)' : val, val));
+      c.value = val;
+    });
+  }
+  function readForm(group) {
+    const out = {};
+    Object.keys(settings[group]).forEach(k => {
+      if (k === 'draft') { const r = $('input[name="s-draft"]:checked'); out[k] = r ? r.value : 'auto'; return; }
+      const c = $('#s-' + k);
+      out[k] = !c ? settings[group][k] : c.type === 'checkbox' ? c.checked : c.value.trim();
+    });
+    return out;
+  }
+  /* The notice can wrap onto more lines on a phone, so the screen below it moves down by its real height. */
+  const sizeBanner = () => document.documentElement.style.setProperty('--banner', $('#maint-banner').offsetHeight + 'px');
+  window.addEventListener('resize', sizeBanner);
+  /* What the saved settings change on the screen at once. */
+  function applySettings() {
+    firm = settings.general.firm;
+    document.title = firm + ': Malaysian law assistant';
+    $$('.fineprint').forEach(p => { p.textContent = settings.ai.note; });
+    const b = $('#maint-banner'), on = !!settings.security.maint;
+    b.textContent = on ? settings.security.maintmsg + (canManage ? ' Maintenance mode is on: only the people who look after the settings can ask questions.' : '') : '';
+    b.hidden = !on;
+    document.body.classList.toggle('has-banner', on);
+    sizeBanner();
+    previewDate();
+    armIdle();
+  }
   $$('form.set-panel').forEach(form => {
-    const changed = new Set(), status = $('.set-status', form);
+    const group = GROUP_OF[form.id], changed = new Set(), touched = new Set(), status = $('.set-status', form);
     const track = e => {
       const c = e.target;
-      if (!c.matches('input, select, textarea')) return;
-      changed.add(nameOf(c)); status.textContent = 'Unsaved changes';
+      if (!c.matches('input, select, textarea') || c.closest('[data-own]')) return;
+      changed.add(nameOf(c)); touched.add(c.id); status.textContent = 'Unsaved changes';
       if (c.getAttribute('aria-invalid')) setError(c, '');
     };
     form.addEventListener('input', track);
     form.addEventListener('change', track);
-    form.addEventListener('submit', e => {
+    form.addEventListener('submit', async e => {
       e.preventDefault();
+      if (!canManage) return;
       let first = null;
-      $$('[required]', form).forEach(c => {
+      $$('[required], input[type="email"]', form).forEach(c => {
         const v = c.value.trim();
-        const text = !v ? c.dataset.msg : (c.type === 'email' && !/^\S+@\S+\.\S+$/.test(v) ? c.dataset.bad : '');
+        const text = !v ? (c.required ? c.dataset.msg : '') : (c.type === 'email' && !/^\S+@\S+\.\S+$/.test(v) ? c.dataset.bad : '');
         setError(c, text);
         if (text && !first) first = c;
       });
       if (first) { status.textContent = 'Not saved. Fix the marked field first.'; first.focus(); return; }
-      if (form.id === 'set-general') { firm = $('#s-firm').value.trim(); applyWorkdays(); }
-      if (form.id === 'set-ai') $$('.fineprint').forEach(p => { p.textContent = $('#s-note').value.trim(); });
-      if (changed.size) logEvent('Settings', 'Changed settings', Array.from(changed).join(', '));
-      status.textContent = changed.size ? 'Saved' : 'Nothing has changed';
-      changed.clear();
+      if (!changed.size) { status.textContent = 'Nothing has changed'; return; }
+      status.textContent = 'Saving';
+      const r = await callJson('PUT', '/settings/' + group, { value: JSON.stringify(readForm(group)), changed: Array.from(changed).join(', ') });
+      if (!r.ok) {
+        const errs = r.data.errors || {};
+        let shown = null;
+        Object.keys(errs).forEach(k => { const c = $('#s-' + k); if (c) { setError(c, errs[k][0]); shown = shown || c; } });
+        status.textContent = shown ? 'Not saved. Fix the marked field first.' : 'Not saved. ' + firstError(r, 'Check the connection, then try again.');
+        if (shown) shown.focus();
+        return;
+      }
+      settings = r.data.settings;
+      if (touched.has('s-weekend') || touched.has('s-hol-date')) applyWorkdays();
+      fillState(r.data.state);
+      applySettings();
+      status.textContent = 'Saved';
+      changed.clear(); touched.clear();
     });
   });
 
   function previewDate() {
-    const d = new Date(), pad = n => String(n).padStart(2, '0');
-    const f = $('#s-datefmt').value, h = d.getHours(), m = pad(d.getMinutes());
-    const date = f === 'dmy' ? pad(d.getDate()) + '/' + pad(d.getMonth() + 1) + '/' + d.getFullYear()
-      : f === 'iso' ? d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate())
-      : fmtDate(d);
-    const time = $('#s-timefmt').value === '24' ? pad(h) + ':' + m : ((h % 12) || 12) + ':' + m + ' ' + (h < 12 ? 'AM' : 'PM');
-    $('#s-datepreview').textContent = 'Right now this shows as ' + date + ', ' + time + '.';
+    const d = new Date();
+    $('#s-datepreview').textContent = 'Right now this shows as ' + dateIn(d, $('#s-datefmt').value) + ', ' + timeIn(d, $('#s-timefmt').value) + '.';
   }
   $('#s-datefmt').addEventListener('change', previewDate);
   $('#s-timefmt').addEventListener('change', previewDate);
-  $('#s-backupnow').addEventListener('click', e => {
-    $('#s-lastbackup').textContent = 'Just now (sample)';
-    logEvent('Maintenance', 'Backup completed', 'Started by hand');
-    flash(e.currentTarget, 'Backed up');
+
+  /* The figures the Security and AI tabs show: fetched when one of them is opened. */
+  async function loadState() {
+    if (!canManage) return;
+    try { fillState(await getJson('/settings/state')); } catch (err) { /* the tabs keep "Checking." */ }
+  }
+  function fillState(st) {
+    if (!st) return;
+    $('#s-keystate').textContent = st.connected === 'yes' ? 'Connected. The key is kept in the .env file on the server and is never shown here. Model in use: ' + st.model + '.'
+      : st.connected === 'sample' ? 'This copy uses the sample assistant, not Claude. Its answers are examples only.'
+      : 'Not connected. Add the Claude API key to the .env file on the server.';
+    const sp = st.spend;
+    $('#s-spend').textContent = !sp.answers ? 'Nothing yet this month.'
+      : 'About US$' + sp.usd.toFixed(2) + (sp.myr != null ? ' (RM ' + sp.myr.toFixed(2) + ')' : '') + ' for ' + plural(sp.answers, 'answer') +
+        (sp.limit ? (sp.myr != null ? ', of the RM ' + sp.limit.toLocaleString('en') + ' limit' : '. The limit is not counted until a rate is given') : '') +
+        '. An estimate from list prices: the Claude Console has the bill.';
+    $('#s-spend-people').innerHTML = sp.people.length < 2 ? '' :
+      '<table class="tbl band slim"><thead><tr><th>Person</th><th>Answers</th><th>About</th></tr></thead><tbody>' +
+      sp.people.map(p => '<tr><td>' + esc(p.name) + '</td><td class="tight">' + p.answers + '</td><td class="tight">US$' + p.usd.toFixed(2) + '</td></tr>').join('') + '</tbody></table>';
+    const bk = st.backup;
+    $('#s-lastbackup').textContent = bk ? relDay(new Date(bk.at)) + ', ' + clock(new Date(bk.at)) + '. ' + sizeOf(bk.size) + ', started by ' + bk.by + '.' : 'No backup has been made yet.';
+    $('#s-backupget').hidden = !bk || !me.admin;
+    const sg = st.storage, pct = sg.free != null && sg.used + sg.free > 0 ? Math.max(sg.used ? 1 : 0, Math.round(sg.used / (sg.used + sg.free) * 100)) : 0;
+    $('#s-storage').textContent = sizeOf(sg.used) + ' in ' + plural(sg.files, 'file') + (sg.free != null ? '. ' + sizeOf(sg.free) + ' free on the server’s disk.' : '.');
+    $('#s-meter').hidden = sg.free == null;
+    $('#s-meter i').style.width = pct + '%';
+    $('#s-meter').setAttribute('aria-label', pct + ' percent of the disk is used by the firm’s files');
+  }
+  $('#s-backupnow').addEventListener('click', async e => {
+    const btn = e.currentTarget;
+    btn.disabled = true; $('#s-lastbackup').textContent = 'Backing up. With many files this takes a minute or two.';
+    const r = await callJson('POST', '/settings/backup', {});
+    btn.disabled = false;
+    if (r.ok) { fillState(r.data); flash(btn, 'Backed up'); }
+    else $('#s-lastbackup').textContent = firstError(r, 'The backup could not be made. Check the connection, then try again.');
   });
   $('#s-signout').addEventListener('click', () => {
     signOut('everywhere');
   });
 
-  /* ---------- Settings: activity log ---------- */
-  const logs = [
-    { at: ago(0.02), who: 'You', type: 'Sign-in', action: 'Signed in', detail: 'Chrome on Windows' },
-    { at: ago(0.3), who: 'Staff 2', type: 'Files', action: 'Uploaded 3 files', detail: 'Unpaid invoices claim' },
-    { at: ago(1.1), who: 'Staff 1', type: 'Chat', action: 'Downloaded a draft', detail: 'Defence, first draft' },
-    { at: ago(1.2), who: 'Staff 1', type: 'Chat', action: 'Asked a question', detail: 'Time limit to sue on the supply contract' },
-    { at: ago(2), who: 'Unknown', type: 'Sign-in', action: 'Sign-in failed', detail: 'Wrong password, 3 attempts' },
-    { at: ago(5), who: 'You', type: 'Settings', action: 'Changed settings', detail: 'Sign out when idle for' },
-    { at: ago(6), who: 'System', type: 'Maintenance', action: 'Backup completed', detail: 'Automatic daily backup' }
-  ];
-  const clock = d => d.toLocaleTimeString('en-GB', { hour: 'numeric', minute: '2-digit', hour12: true }).toUpperCase();
+  /* ---------- Settings: activity log, read from the server ---------- */
+  /* What the server writes down by itself; the screen reports only what the server cannot see, such as a download. */
+  const SERVER_LOGS = ['Asked a question', 'Archived the earlier part of a chat', 'Uploaded a file', 'Deleted a file', 'Registered a case', 'Deleted a case', 'Changed settings', 'Backup completed', 'Created new recovery codes'];
   function logEvent(type, action, detail) {
-    logs.unshift({ at: new Date(), who: 'You', type: type, action: action, detail: detail || '' });
-    if (!views.settings.hidden && !$('#set-log').hidden) renderLog();
+    if (SERVER_LOGS.includes(action)) return;
+    callJson('POST', '/activity', { type: type, action: action, detail: String(detail || '').slice(0, 300) });
   }
-  function logRows() {
-    const type = $('#log-type').value, term = $('#log-search').value.trim().toLowerCase();
-    return logs.filter(r => (!type || r.type === type) && (!term || (r.who + ' ' + r.action + ' ' + r.detail).toLowerCase().includes(term)));
-  }
-  function renderLog() {
-    const rows = logRows();
-    $('#log-body').innerHTML = rows.length
+  let logLines = [], logMore = false, logState = 'loading', logAsk = 0, logTimer = 0;
+  const logQuery = () => '?type=' + encodeURIComponent($('#log-type').value) + '&q=' + encodeURIComponent($('#log-search').value.trim());
+  function drawLog() {
+    $('#log-body').innerHTML = logState === 'loading' ? '<p class="empty">Loading the log.</p>'
+      : logState === 'failed' ? '<p class="empty">The log could not be loaded. Check the connection, then open this tab again.</p>'
+      : logLines.length
       ? '<table class="tbl band"><thead><tr><th>When</th><th>Who</th><th class="opt">Kind</th><th>What happened</th></tr></thead><tbody>' +
-        rows.map(r => '<tr><td class="tight">' + relDay(r.at) + ', ' + clock(r.at) + '</td><td class="tight">' + esc(r.who) + '</td>' +
+        logLines.map(r => '<tr><td class="tight">' + relDay(r.at) + ', ' + clock(r.at) + '</td><td class="tight">' + esc(r.who) + '</td>' +
           '<td class="opt"><span class="tag">' + esc(r.type) + '</span></td><td>' + esc(r.action) + '<span class="row-sub">' + esc(r.detail) + '</span></td></tr>').join('') +
-        '</tbody></table>'
+        '</tbody></table>' + (logMore ? '<p class="help">Showing the newest 300. Search to narrow it down, or download the log for all of it.</p>' : '')
       : '<p class="empty">No activity matches. Clear the search or choose “All activity”.</p>';
+  }
+  function renderLog(now) {
+    const mine = ++logAsk;
+    clearTimeout(logTimer);
+    if (!logLines.length) { logState = 'loading'; drawLog(); }
+    logTimer = setTimeout(async () => {
+      try {
+        const d = await getJson('/settings/log' + logQuery());
+        if (mine !== logAsk) return;
+        logLines = d.rows.map(r => Object.assign(r, { at: new Date(r.at) })); logMore = d.more; logState = 'ready';
+      } catch (err) { if (mine !== logAsk) return; logState = 'failed'; }
+      drawLog();
+    }, now === true ? 0 : 250);
   }
   $('#log-search').addEventListener('input', renderLog);
   $('#log-type').addEventListener('change', renderLog);
   $('#log-download').addEventListener('click', e => {
-    const cell = v => '"' + String(v).replace(/"/g, '""') + '"';
-    const csv = [['When', 'Who', 'Kind', 'Action', 'Detail']].concat(logRows().map(r => [r.at.toISOString(), r.who, r.type, r.action, r.detail]))
-      .map(r => r.map(cell).join(',')).join('\r\n');
-    const url = URL.createObjectURL(new Blob(['\ufeff', csv], { type: 'text/csv' }));
-    const a = el('a'); a.href = url; a.download = 'Activity log.csv';
+    const a = el('a'); a.href = '/settings/log/download' + logQuery();
     document.body.append(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 2000);
-    flash(e.currentTarget, 'Downloaded');
+    flash(e.currentTarget, 'Downloading');
   });
 
   /* ---------- Sign out: the server ends the session ---------- */
-  const user = document.body.dataset.user || '';
-  const idleSet = $('#s-timeout option[value="' + (document.body.dataset.idle || '') + '"]');
-  if (idleSet) idleSet.selected = true;
+  const user = me.email;
   let idleTimer = 0, lastPing = Date.now();
   function signOut(reason) {
     const form = $('#logout-form');
@@ -2200,40 +2442,238 @@
   /* Any activity restarts the idle clock, and now and then tells the server the session is still in use. */
   function armIdle() {
     clearTimeout(idleTimer);
-    idleTimer = setTimeout(() => signOut('idle'), +$('#s-timeout').value * 60000);
+    idleTimer = setTimeout(() => signOut('idle'), +settings.security.timeout * 60000);
     if (Date.now() - lastPing > 5 * 60000) { lastPing = Date.now(); fetch('/ping', { credentials: 'same-origin' }).catch(() => {}); }
   }
   $('#rail-signout').addEventListener('click', () => signOut());
   $('#s-signout-here').addEventListener('click', () => signOut());
   ['pointerdown', 'keydown', 'wheel'].forEach(ev => window.addEventListener(ev, armIdle, { passive: true, capture: true }));
-  $('#s-timeout').addEventListener('change', armIdle);
 
-  /* Recovery codes: sample codes made in the browser, for the look of the screen only. */
-  const codesDlg = $('#codes-dialog');
-  let recovery = [];
-  function newCodes() {
-    const abc = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', pick = new Uint32Array(64);
-    crypto.getRandomValues(pick);
-    recovery = Array.from({ length: 8 }, (x, i) => { let c = ''; for (let k = 0; k < 8; k++) c += abc[pick[i * 8 + k] % abc.length]; return c.slice(0, 4) + '-' + c.slice(4); });
-    $('#codes-list').innerHTML = recovery.map(c => '<li>' + c + '</li>').join('');
+  /* ---------- A person's own sign-in: password, two-step verification, recovery codes ---------- */
+  /* Asks for the password before something sensitive. fn gets the password and returns a message when it did not work. */
+  const passDlg = $('#pass-dialog');
+  let passFn = null;
+  function askPassword(title, hint, label, fn) {
+    $('#pass-title').textContent = title; $('#pass-hint').textContent = hint; $('#pass-ok').textContent = label;
+    $('#pass-input').value = ''; showErr('#pass-error', '');
+    passFn = fn; passDlg.showModal(); $('#pass-input').focus();
   }
-  /* Recovery codes only matter while two-step verification is on. */
-  const syncCodesRow = () => { $('#s-codes-row').hidden = !$('#s-2fa').checked; };
-  $('#s-2fa').addEventListener('change', syncCodesRow);
-  syncCodesRow();
-  $('#s-codes').addEventListener('click', () => { if (!recovery.length) newCodes(); $('#codes-status').textContent = ''; codesDlg.showModal(); });
-  $('#codes-close').addEventListener('click', () => codesDlg.close());
+  $('#pass-cancel').addEventListener('click', () => passDlg.close());
+  $('#pass-form').addEventListener('submit', async e => {
+    e.preventDefault();
+    const pw = $('#pass-input').value;
+    if (!pw) { showErr('#pass-error', 'Enter your password.'); return; }
+    const bad = passFn ? await passFn(pw) : '';
+    if (bad) { showErr('#pass-error', bad); $('#pass-input').select(); return; }
+    passDlg.close();
+  });
+
+  const passwordDlg = $('#password-dialog');
+  $('#s-password').addEventListener('click', () => {
+    $('#password-form').reset(); showErr('#password-error', '');
+    $('#password-hint').textContent = 'Use at least ' + settings.security.pwlen + ' characters. A few unrelated words are easier to remember than symbols.';
+    passwordDlg.showModal(); $('#pw-current').focus();
+  });
+  $('#password-cancel').addEventListener('click', () => passwordDlg.close());
+  $('#password-form').addEventListener('submit', async e => {
+    e.preventDefault();
+    const r = await callJson('POST', '/account/password', { current: $('#pw-current').value, password: $('#pw-new').value, password_confirmation: $('#pw-again').value });
+    if (!r.ok) { showErr('#password-error', firstError(r, 'The password could not be changed. Check the connection, then try again.')); return; }
+    passwordDlg.close();
+    toast('Your password is changed. Your other devices were signed out.');
+  });
+
+  const twofa = $('#s-2fa'), twofaDlg = $('#twofa-dialog'), codesDlg = $('#codes-dialog');
+  let recovery = [], codesPw = '';
+  function paintTwofa() {
+    twofa.checked = !!me.twofa;
+    $('#s-codes-row').hidden = !me.twofa;
+    $('#s-2fa-help').textContent = me.twofa ? 'On. Your sign-in asks for a code from the authenticator app on your phone.'
+      : 'Optional. When on, your sign-in also asks for a code from an authenticator app on your phone.';
+  }
+  function showCodes(note) {
+    $('#codes-list').innerHTML = recovery.length ? recovery.map(c => '<li>' + esc(c) + '</li>').join('') : '<li>No codes are left. Create new codes.</li>';
+    $('#codes-status').textContent = note || '';
+    codesDlg.showModal();
+  }
+  twofa.addEventListener('change', async () => {
+    const want = twofa.checked;
+    twofa.checked = !!me.twofa;       /* the switch moves only once the server agrees */
+    if (want) {
+      const r = await callJson('POST', '/account/2fa/start', {});
+      if (!r.ok) { toast(firstError(r, 'Two-step verification could not be started. Check the connection, then try again.')); return; }
+      /* The picture is drawn by the server from the key; nothing a person typed is in it. */
+      $('#twofa-qr').innerHTML = r.data.qr || ''; $('#twofa-qr').hidden = !r.data.qr;
+      $('#twofa-key').textContent = r.data.secret;
+      $('#twofa-code').value = ''; showErr('#twofa-error', '');
+      twofaDlg.showModal(); $('#twofa-code').focus();
+      return;
+    }
+    askPassword('Turn off two-step verification?', 'After this, your sign-in asks for your password only.', 'Turn off', async pw => {
+      const r = await callJson('POST', '/account/2fa/off', { password: pw });
+      if (!r.ok) return firstError(r, 'It could not be turned off. Check the connection, then try again.');
+      me.twofa = false; recovery = []; paintTwofa();
+    });
+  });
+  $('#twofa-cancel').addEventListener('click', () => twofaDlg.close());
+  $('#twofa-form').addEventListener('submit', async e => {
+    e.preventDefault();
+    const r = await callJson('POST', '/account/2fa/confirm', { code: $('#twofa-code').value });
+    if (!r.ok) { showErr('#twofa-error', firstError(r, 'The code could not be checked. Check the connection, then try again.')); $('#twofa-code').select(); return; }
+    me.twofa = true; recovery = r.data.codes; codesPw = ''; paintTwofa();
+    twofaDlg.close();
+    showCodes('Two-step verification is on. Save these codes now: each signs you in once if your phone is not with you.');
+  });
+  $('#s-codes').addEventListener('click', () => askPassword('Show recovery codes', 'Enter your password to see the codes that are left.', 'Show codes', async pw => {
+    const r = await callJson('POST', '/account/2fa/codes', { password: pw });
+    if (!r.ok) return firstError(r, 'The codes could not be loaded. Check the connection, then try again.');
+    recovery = r.data.codes; codesPw = pw; showCodes('');
+  }));
+  $('#codes-close').addEventListener('click', () => { codesPw = ''; codesDlg.close(); });
   $('#codes-new').addEventListener('click', () => {
-    newCodes(); $('#codes-status').textContent = 'New codes created. The old ones no longer work.';
-    logEvent('Sign-in', 'Created new recovery codes', '8 codes');
+    const make = async pw => {
+      const r = await callJson('POST', '/account/2fa/codes', { password: pw, new: true });
+      if (!r.ok) return firstError(r, 'New codes could not be made. Check the connection, then try again.');
+      recovery = r.data.codes; codesPw = pw; showCodes('New codes created. The old ones no longer work.');
+    };
+    if (codesPw) make(codesPw); else { codesDlg.close(); askPassword('Create new recovery codes', 'The codes you have now stop working. Enter your password to go on.', 'Create codes', make); }
   });
   $('#codes-save').addEventListener('click', e => {
-    const url = URL.createObjectURL(new Blob([firm + ' recovery codes (sample)\r\n\r\n' + recovery.join('\r\n') + '\r\n'], { type: 'text/plain' }));
+    const url = URL.createObjectURL(new Blob([firm + ' recovery codes\r\nFor ' + user + '\r\n\r\n' + recovery.join('\r\n') + '\r\n'], { type: 'text/plain' }));
     const a = el('a'); a.href = url; a.download = 'Recovery codes.txt';
     document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 2000);
     flash(e.currentTarget, 'Downloaded');
   });
+
+  /* ---------- Settings: people. Admins add them, set their role and turn an account off. ---------- */
+  const ROLE = { admin: 'Admin', partner: 'Partner', staff: 'Staff' };
+  const peopleBody = $('#people-body'), personDlg = $('#person-dialog');
+  let people = [], peopleState = 'loading', personEdit = null;
+  async function loadPeople() {
+    try { people = await getJson('/people'); peopleState = 'ready'; } catch (err) { peopleState = 'failed'; }
+    if (!$('#set-people').hidden) renderPeople();
+  }
+  function renderPeople() {
+    const head = '<div class="card-head"><div><h2>People</h2><p>Who can sign in, and what each may do. Nobody is deleted: turn an account off when someone leaves, and their name stays in the log.</p></div>' +
+      '<button type="button" class="btn-solid" data-p="add">Add a person</button></div>';
+    peopleBody.innerHTML = head + (peopleState === 'loading' ? '<p class="empty">Loading the people.</p>'
+      : peopleState === 'failed' ? '<p class="empty">The people could not be loaded. Check the connection, then open this tab again.</p>'
+      : '<table class="tbl band"><thead><tr><th>Name</th><th>Role</th><th class="opt">Two-step verification</th><th>Account</th><th class="opt">Added</th><th class="acts">Action</th></tr></thead><tbody>' +
+        people.map(p => '<tr><td class="main">' + esc(p.name) + (p.id === me.id ? ' (you)' : '') + '<span class="row-sub">' + esc(p.email) + '</span></td>' +
+          '<td class="tight"><span class="tag' + (p.role === 'admin' ? ' solid' : p.role === 'staff' ? ' soft' : '') + '">' + ROLE[p.role] + '</span></td>' +
+          '<td class="opt tight">' + (p.twofa ? 'On' : 'Off') + '</td>' +
+          '<td class="tight"><span class="state' + (p.active ? '' : ' off') + '"><i></i>' + (p.active ? 'On' : 'Turned off') + '</span></td>' +
+          '<td class="opt tight">' + (p.added ? fmtDate(new Date(p.added)) : '') + '</td>' +
+          '<td class="acts">' + iconBtn('p', 'edit', 'edit', 'Change ' + esc(p.name), p.id) +
+            (p.twofa ? iconBtn('p', 'twofa', 'phone', 'Turn off two-step verification for ' + esc(p.name), p.id) : '') +
+            iconBtn('p', 'power', 'power', (p.active ? 'Turn off the account of ' : 'Turn on the account of ') + esc(p.name), p.id, p.id === me.id) + '</td></tr>').join('') +
+        '</tbody></table>');
+  }
+  function openPerson(p) {
+    personEdit = p || null;
+    $('#person-title').textContent = p ? 'Change ' + p.name : 'Add a person';
+    $('#person-hint').textContent = p ? 'Leave the password empty to keep the one they have. A new password signs them out everywhere.'
+      : 'They sign in with this email address and the password you set here. Tell them the password yourself: the app sends no email.';
+    $('#person-name').value = p ? p.name : ''; $('#person-email').value = p ? p.email : '';
+    $('#person-role').value = p ? p.role : 'staff'; $('#person-pass').value = '';
+    $('#person-pass-label').textContent = p ? 'New password (optional)' : 'Password, at least ' + settings.security.pwlen + ' characters';
+    $('#person-save').textContent = p ? 'Save changes' : 'Add person';
+    showErr('#person-error', '');
+    personDlg.showModal(); $('#person-name').focus();
+  }
+  async function changePerson(p, body, failed) {
+    const r = await callJson('PUT', '/people/' + p.id, body);
+    if (!r.ok) { toast(firstError(r, failed)); return false; }
+    Object.assign(p, r.data); renderPeople();
+    return true;
+  }
+  peopleBody.addEventListener('click', e => {
+    const btn = e.target.closest('[data-p]'); if (!btn) return;
+    const a = btn.dataset.p, p = people.find(x => x.id === +btn.dataset.id);
+    if (a === 'add') { openPerson(null); return; }
+    if (!p) return;
+    if (a === 'edit') { openPerson(p); return; }
+    if (a === 'twofa') askConfirm('Turn off two-step verification for ' + p.name + '?', 'Do this when their phone is lost. They then sign in with their password only, and can turn it on again themselves.',
+      () => changePerson(p, { twofa_off: true }, 'It could not be turned off. Check the connection, then try again.'), 'Turn off');
+    if (a === 'power') {
+      if (p.active) askConfirm('Turn off the account of ' + p.name + '?', 'They are signed out everywhere and cannot sign in. Their chats and their name in the log stay. You can turn the account on again.',
+        () => changePerson(p, { active: false }, 'The account could not be turned off. Check the connection, then try again.'), 'Turn off');
+      else changePerson(p, { active: true }, 'The account could not be turned on. Check the connection, then try again.');
+    }
+  });
+  $('#person-cancel').addEventListener('click', () => personDlg.close());
+  $('#person-form').addEventListener('submit', async e => {
+    e.preventDefault();
+    const body = { name: $('#person-name').value.trim(), email: $('#person-email').value.trim(), role: $('#person-role').value };
+    const pw = $('#person-pass').value;
+    if (pw || !personEdit) body.password = pw;
+    const r = personEdit ? await callJson('PUT', '/people/' + personEdit.id, body) : await callJson('POST', '/people', body);
+    if (!r.ok) { showErr('#person-error', firstError(r, 'This could not be saved. Check the connection, then try again.')); return; }
+    if (personEdit) Object.assign(personEdit, r.data); else people.push(r.data);
+    people.sort((x, y) => x.name.localeCompare(y.name));
+    personDlg.close(); renderPeople();
+  });
+
+  /* The people on a case. It matters while the firm limits case folders to them (Settings, Security). */
+  const membersDlg = $('#members-dialog');
+  let membersCase = null;
+  const mayPickPeople = c => settings.security.caseaccess === 'members' && (me.admin || me.role === 'partner' || c.owner === me.id);
+  function openMembers(c) {
+    membersCase = c;
+    $('#members-title').textContent = 'People on “' + c.name + '”';
+    $('#members-hint').textContent = 'Tick the staff who work on this case. Admins, partners and whoever registered the case can always open it.';
+    const staff = people.filter(p => p.role === 'staff' && p.active !== false && p.id !== c.owner);
+    $('#members-list').innerHTML = staff.length
+      ? staff.map(p => '<label class="check"><input type="checkbox" value="' + p.id + '"' + ((c.people || []).includes(p.id) ? ' checked' : '') + '><span>' + esc(p.name) + '</span></label>').join('')
+      : '<p class="empty">There are no other staff to add. Admins add people in Settings, on the People tab.</p>';
+    showErr('#members-error', '');
+    membersDlg.showModal();
+  }
+  $('#members-cancel').addEventListener('click', () => membersDlg.close());
+  $('#members-form').addEventListener('submit', async e => {
+    e.preventDefault();
+    const c = membersCase, ids = $$('#members-list input:checked').map(i => +i.value);
+    const r = await callJson('PUT', '/cases/' + c.id + '/people', { user_ids: ids });
+    if (!r.ok) { showErr('#members-error', firstError(r, 'This could not be saved. Check the connection, then try again.')); return; }
+    c.people = r.data.people;
+    membersDlg.close(); renderCases();
+  });
+
+  /* ---------- Deleting a chat ---------- */
+  function deleteChat(c) {
+    if (!c || !c.id) return;
+    askConfirm('Delete “' + c.title + '”?', 'Its questions and answers are deleted for good, with the files that were uploaded only to this chat. Files in a case folder stay. This cannot be undone.', async () => {
+      const r = await callJson('DELETE', '/chats/' + c.id, {});
+      if (!r.ok) { toast('“' + c.title + '” could not be deleted. Check the connection, then try again.'); return; }
+      if (chats.includes(c)) chats.splice(chats.indexOf(c), 1);
+      if (kbView.name === 'chat' && kbView.id === c.id) kbView = { name: 'list' };
+      if (current === c) newChat(); else renderPanel();
+      if (!views.search.hidden) renderHistory();
+      if (!views.kb.hidden) renderKb();
+    });
+  }
+  $('#chat-delete').addEventListener('click', () => deleteChat(current));
+  $('#history').addEventListener('click', e => {
+    const d = e.target.closest('[data-del]'); if (!d) return;
+    e.stopPropagation();
+    deleteChat(chats.find(c => c.id === +d.dataset.del));
+  }, true);
+
+  /* People who may not change the firm's settings still see them, with only their own sign-in open to change. */
+  if (!canManage) {
+    $$('form.set-panel').forEach(form => {
+      $$('.set-lock', form).forEach(p => { p.hidden = false; });
+      $$('input, select, textarea, button', form).forEach(c => { if (!c.closest('[data-own]')) c.disabled = true; });
+      $('.set-save', form).hidden = true;
+    });
+    ['tab-templates', 'tab-log'].forEach(id => { $('#' + id).hidden = true; });
+  }
+  if (!me.admin) $('#tab-people').hidden = true;
+  Object.keys(GROUP_OF).forEach(id => fillForm(GROUP_OF[id]));
+  paintTwofa();
+  applySettings();
+  loadPeople();
 
   renderPanel();
   renderKb();

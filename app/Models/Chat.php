@@ -106,6 +106,21 @@ class Chat extends Model
     }
 
     /**
+     * Deletes the chat with its questions and answers. A file that only this chat used is deleted too;
+     * one that is in a case folder, or that another chat used, stays.
+     */
+    public function deleteWithFiles(): void
+    {
+        $files = ChatFile::whereHas('messages', fn ($m) => $m->where('chat_id', $this->id))->get();
+        $this->delete();
+        foreach ($files as $file) {
+            if ($file->legal_case_id === null && ! $file->messages()->exists()) {
+                $file->deleteWithContents();
+            }
+        }
+    }
+
+    /**
      * Archives the current part when the last answer shows the chat has grown past the limit.
      * Returns the number of the new archived part, or null when nothing was archived.
      */

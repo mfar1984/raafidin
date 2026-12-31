@@ -29,6 +29,7 @@ The answers come from Claude's own knowledge of Malaysian law and from the attac
 Limits to know about:
 
 - The bundle PDF is put together in the browser from PDFs and pictures (PNG, JPG). A Word or Excel file must be saved as a PDF first, and a PDF locked with a password stops the bundle with a message naming it.
+- Interface language: with "Bahasa Malaysia" chosen (Settings, General), `public/js/lang-ms.js` turns the English wording into Malay as each screen is drawn. Wording added to the screens later needs an entry in that file, or it shows in English. Questions, Claude's answers, names people typed, the downloaded log and the built-in workflow templates are left as they are.
 - "Week starts on" (Settings, General) is saved but nothing on the screens uses it yet: there is no calendar screen.
 - If two people change the same case, or the same Settings tab, at the same moment, the last save wins.
 

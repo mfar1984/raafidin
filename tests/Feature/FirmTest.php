@@ -120,6 +120,19 @@ class FirmTest extends TestCase
         $this->actingAs($admin)->get('/')->assertOk()->assertSee('Sample &amp; Partners', false)->assertSee('"datefmt":"dmy"', false);
     }
 
+    public function test_the_interface_is_in_bahasa_malaysia_when_the_firm_chooses_it(): void
+    {
+        $admin = $this->admin();
+
+        $this->actingAs($admin)->get('/')->assertOk()->assertDontSee('lang-ms.js');
+        $this->save($admin, 'general', ['lang' => 'ms'])->assertOk();
+        $this->get('/')->assertOk()->assertSee('js/lang-ms.js');
+
+        // The sign-in pages follow, since they are the firm's too.
+        $this->post('/logout');
+        $this->get('/login')->assertOk()->assertSee('js/lang-ms.js');
+    }
+
     public function test_the_firms_rules_reach_claude(): void
     {
         $admin = $this->admin();

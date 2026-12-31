@@ -1522,6 +1522,23 @@
   const curCase = () => caseView.name === 'case' ? cases.find(x => x.id === caseView.id) : null;
   const curBundle = () => { const c = curCase(); return c && caseView.tab === 'bundles' ? (c.bundles || []).find(x => x.id === caseView.bundle) || null : null; };
 
+  /* Deleting a case takes its workflow, its bundles and its case folder with it, so it is confirmed first. */
+  function deleteCase(c) {
+    if (!c) return;
+    const parts = [];
+    if (c.flow) parts.push('its workflow');
+    if ((c.bundles || []).length) parts.push(plural(c.bundles.length, 'bundle'));
+    if (c.files.length) parts.push('the ' + plural(c.files.length, 'file') + ' in its case folder');
+    const also = parts.length > 1 ? parts.slice(0, -1).join(', ') + ' and ' + parts[parts.length - 1] : parts[0];
+    askConfirm('Delete “' + c.name + '”?', (also ? 'This also deletes ' + also + '. ' : '') + 'This cannot be undone.', () => {
+      cases.splice(cases.indexOf(c), 1);
+      if (kbView.name === 'case' && kbView.id === c.id) kbView = { name: 'list' };
+      attachments = attachments.filter(a => !(a.type === 'folder' && a.name === c.name)); renderAttached(); sync();
+      logEvent('Case', 'Deleted a case', c.name);
+      caseView = { name: 'list' }; renderCases();
+    });
+  }
+
   function renderCases() {
     const c = curCase();
     if (!c) {
@@ -1531,7 +1548,7 @@
         '<div class="card-head"><div><h2>All cases</h2><p>Every case follows a workflow, so anyone in the firm can see what is done, what comes next and when it is due.</p></div>' +
         '<button type="button" class="btn-solid" data-c="register">Register a case</button></div>' +
         (cases.length
-          ? '<table class="tbl band"><thead><tr><th>Case</th><th class="opt2">Case number</th><th class="opt">Workflow</th><th>Progress</th><th>Next step</th><th class="opt2">Last updated</th></tr></thead><tbody>' +
+          ? '<table class="tbl band"><thead><tr><th>Case</th><th class="opt2">Case number</th><th class="opt">Workflow</th><th>Progress</th><th>Next step</th><th class="opt2">Last updated</th><th class="acts">Action</th></tr></thead><tbody>' +
             cases.map(k => {
               const f = k.flow, pr = f ? progress(f) : null, nx = f ? nextStep(f) : null;
               return '<tr><td class="main"><button type="button" class="link" data-c="open" data-id="' + k.id + '">' + esc(k.name) + '</button><span class="row-sub">' + esc(k.client || 'Client not set') + '</span></td>' +
@@ -1539,7 +1556,8 @@
                 '<td class="opt">' + (f ? esc(f.tpl) + '<span class="row-sub">' + esc(f.role || '') + '</span>' : '<span class="row-sub">No workflow</span>') + '</td>' +
                 '<td>' + (f ? '<span class="cell-meter">' + pr.done + ' of ' + pr.total + ' steps' + meter(pr) + '</span>' : '<span class="row-sub">Not started</span>') + '</td>' +
                 '<td>' + (nx ? esc(nx.name) + (overdue(f, nx) ? '<span class="tags"><span class="tag solid">Overdue</span></span>' : '') + '<span class="row-sub">' + esc(dueText(f, nx)) + '</span>' : f ? 'All steps done' : '<span class="row-sub">Choose a workflow</span>') + '</td>' +
-                '<td class="tight opt2">' + relDay(k.updated) + '</td></tr>';
+                '<td class="tight opt2">' + relDay(k.updated) + '</td>' +
+                '<td class="acts">' + iconBtn('c', 'open', 'edit', 'Open ' + esc(k.name), k.id) + iconBtn('c', 'del', 'bin', 'Delete ' + esc(k.name), k.id) + '</td></tr>';
             }).join('') + '</tbody></table>'
           : '<p class="empty">No cases yet. Register the first case to start its workflow.</p>') +
         '</div></div>';
@@ -1560,7 +1578,8 @@
         (j ? '<div><dt>Judgment</dt><dd>' + esc([j.result, LEVELS[j.level], fmtDate(j.date)].filter(Boolean).join(', ')) + '</dd></div>' : '') +
       '</dl></div>' +
       '<div class="kb-actions"><button type="button" class="btn tall" data-c="folder">Open case folder (' + plural(c.files.length, 'file') + ')</button>' +
-      '<button type="button" class="btn tall" data-c="chat"' + (c.files.length ? '' : ' disabled') + '>Start a chat with this case</button></div></div>' +
+      '<button type="button" class="btn tall" data-c="chat"' + (c.files.length ? '' : ' disabled') + '>Start a chat with this case</button>' +
+      '<button type="button" class="btn tall" data-c="del" data-id="' + c.id + '">Delete case</button></div></div>' +
       '<div class="tabs case-tabs" role="tablist" aria-label="Parts of this case">' +
         '<button type="button" role="tab" data-c="tab" data-id="flow" aria-selected="' + (tab === 'flow') + '">Workflow</button>' +
         '<button type="button" role="tab" data-c="tab" data-id="bundles" aria-selected="' + (tab === 'bundles') + '">Bundles (' + bundles.length + ')</button></div>';
@@ -1789,6 +1808,7 @@
     if (a === 'register') { openRegister(); return; }
     if (a === 'open') { openCase(id); return; }
     if (a === 'back') { caseView = { name: 'list' }; renderCases(); return; }
+    if (a === 'del') { deleteCase(cases.find(x => x.id === id)); return; }
     const c = curCase(); if (!c) return;
     if (a === 'tab') { caseView.tab = btn.dataset.id; caseView.bundle = 0; choosing = 0; renderCases(); return; }
     if (a === 'folder') { show('kb'); kbView = { name: 'case', id: c.id }; renderKb(); window.scrollTo(0, 0); return; }

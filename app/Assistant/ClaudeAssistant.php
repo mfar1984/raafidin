@@ -29,7 +29,7 @@ use Throwable;
 class ClaudeAssistant implements Assistant
 {
     /** How many times in one answer Claude may come back with tool calls. After that it is told to finish in words. */
-    private const TOOL_ROUNDS = 12;
+    private const TOOL_ROUNDS = 24;
 
     public function answer(string $system, array $messages, callable $onText, ?callable $onProgress = null, ?Tools $tools = null): Reply
     {
@@ -139,11 +139,14 @@ class ClaudeAssistant implements Assistant
                 // Claude's turn goes back exactly as it came, followed by what each tool call did.
                 $rounds++;
                 $results = [];
+                $opened = [];
                 foreach ($calls as $call) {
                     $done = $rounds >= self::TOOL_ROUNDS
-                        ? ['text' => 'Not done. No more changes can be made in this answer. Tell the lawyer what was changed and what is left, and offer to carry on in the next question.', 'error' => true]
+                        ? ['text' => 'Not done. No more tools can be used in this answer. Tell the lawyer what was done and what is left, and offer to carry on in the next question.', 'error' => true]
                         : $tools->run($call->name, $call->input);
                     $results[] = ['type' => 'tool_result', 'toolUseID' => $call->id, 'content' => $done['text'], 'isError' => $done['error']];
+                    // A document a tool opened follows the results, as if it had been attached.
+                    array_push($opened, ...($done['blocks'] ?? []));
                     if ($onProgress) {
                         $onProgress(null);
                     }
@@ -151,7 +154,7 @@ class ClaudeAssistant implements Assistant
                 $tools->settled();
 
                 $sent[] = ['role' => 'assistant', 'content' => $message->content];
-                $sent[] = ['role' => 'user', 'content' => $results];
+                $sent[] = ['role' => 'user', 'content' => array_merge($results, $opened)];
             }
 
             return new Reply(
@@ -256,23 +259,37 @@ class ClaudeAssistant implements Assistant
         }
 
         foreach ($message['files'] ?? [] as $file) {
-            $data = $file->sentContents();
-
-            if ($data === null) {
-                $blocks[] = ['type' => 'text', 'text' => 'The attached file "'.$file->name.'" is no longer on the server and could not be read.'];
-            } elseif ($file->kind === 'pdf') {
-                $blocks[] = ['type' => 'document', 'title' => $file->name, 'source' => ['type' => 'base64', 'mediaType' => 'application/pdf', 'data' => base64_encode($data)]];
-            } elseif ($file->kind === 'image') {
-                $blocks[] = ['type' => 'text', 'text' => 'Attached picture: '.$file->name];
-                $blocks[] = ['type' => 'image', 'source' => ['type' => 'base64', 'mediaType' => $file->sent_mime, 'data' => base64_encode($data)]];
-            } else {
-                $blocks[] = ['type' => 'text', 'text' => 'Attached file: '.$file->name."\n\n".$data."\n\nEnd of attached file: ".$file->name];
-            }
+            array_push($blocks, ...self::fileBlocks($file));
         }
 
         $blocks[] = ['type' => 'text', 'text' => $message['content']];
 
         return $blocks;
+    }
+
+    /**
+     * One file as Claude gets it, under its name.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public static function fileBlocks(ChatFile $file): array
+    {
+        $data = $file->sentContents();
+
+        if ($data === null) {
+            return [['type' => 'text', 'text' => 'The attached file "'.$file->name.'" is no longer on the server and could not be read.']];
+        }
+        if ($file->kind === 'pdf') {
+            return [['type' => 'document', 'title' => $file->name, 'source' => ['type' => 'base64', 'mediaType' => 'application/pdf', 'data' => base64_encode($data)]]];
+        }
+        if ($file->kind === 'image') {
+            return [
+                ['type' => 'text', 'text' => 'Attached picture: '.$file->name],
+                ['type' => 'image', 'source' => ['type' => 'base64', 'mediaType' => $file->sent_mime, 'data' => base64_encode($data)]],
+            ];
+        }
+
+        return [['type' => 'text', 'text' => 'Attached file: '.$file->name."\n\n".$data."\n\nEnd of attached file: ".$file->name]];
     }
 
     private function explain(Throwable $e): string

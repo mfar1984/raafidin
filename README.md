@@ -22,10 +22,14 @@ Built with Laravel on PHP 8.4 or newer, with MariaDB on the server. The pages ar
 - Case folders (My knowledge base): every case has a folder of documents, kept on the server. The same file types and sizes as in a chat. "Import case folder" in the chat's + menu, or "Start a chat with this case", sends every document in the folder to Claude with the question, with the case details from the register: who the firm acts for, the client's role (for example defendant), the workflow and how far it has got.
 - The assistant can change a case's workflow when it is asked to, in a chat that holds the case folder ("Ask the assistant" on the case's Workflow tab starts one with the question written). It adds, changes and deletes steps, links documents from the case folder to their steps, and marks a step done when a document shows it happened. Each change is saved at once, written to the log under the name of the person who asked, and listed under the answer, where "Undo" puts the workflow back as it was.
 - Workflow templates and the working days (weekend and public holidays, in Settings) are saved for the whole firm.
+- Law library (My knowledge base, Law library): the text of Federal Acts, the Federal Constitution, the Rules of Court 2012, Sarawak Ordinances and Sabah Ordinances and Enactments, kept in the app's own database and cut into sections. Before the assistant says what a provision of one of these laws provides, it searches the library and reads the provision, and may quote it. Under the answer, the provisions it read are listed and open the text it read. People can look through the same texts, search them, and read any provision. Each law shows the date its text is current to.
+- Case notes (Case screen, Notes tab): each case keeps notes under six topics: facts, parties, key dates, position and strategy, decisions and instructions, open points. The assistant reads them whenever the case is brought into a chat, writes the first ones when it first reads the folder, and keeps them up to date. Each note it saves is listed under the answer and can be undone. People add, change and delete notes too.
+- Drafting guides (My knowledge base, Drafting guides): the firm's own guide for each kind of document: notice of demand and the reply to one, statement of claim, defence and counterclaim, reply, written submission and submission in reply, affidavit, recovery of possession, notice of application. The assistant reads the guide before it drafts that kind of document. Everyone reads the guides; the people who look after the settings change them and add more. Saving a guide records it as checked by that person.
+- Opening case files only when needed (Settings, AI, Memory; off at first): the first chat about a case reads every file and writes a short description of each. Later chats get the descriptions and open only the files a question needs, which costs less on a large folder.
 - A bundle of documents downloads as one PDF: cover and index, then every document in order, with the page number at the foot of each page. The cover and index alone download as a Word file.
 - A chat can be deleted by the person who owns it, with the files uploaded only to it.
 
-The answers come from Claude's own knowledge of Malaysian law and from the attached files, not from a legal database, so every source must be checked before it is relied on.
+For the laws in the law library the assistant reads the text itself. Everything else (laws that are not in the library, subsidiary legislation other than the Rules of Court 2012, and all case law) comes from Claude's own knowledge, not from a legal database, so every source must be checked before it is relied on.
 
 Limits to know about:
 
@@ -34,6 +38,10 @@ Limits to know about:
 - What the assistant puts in a workflow (steps, time limits, which document belongs where, what is marked done) is its reading of the documents and of Malaysian procedure. It is not checked against a legal database, so a lawyer must read the list of changes under the answer. It cannot record a judgment (that step is marked on the Case screen), and it changes only the cases whose folders are in the chat.
 - "Undo" under an answer works until someone changes that workflow again. After that the steps are corrected on the Case screen. A change made on the Case screen while the assistant is still writing can be lost, or can undo the assistant's change: wait for the answer to finish.
 - An answer that changes a workflow is written in several requests to Claude (one more for each round of changes), so it costs more than a plain answer. The line under the answer and the monthly total count all of them.
+- The law library is a copy for reference, not the Gazette text. Each law is current to the date shown beside it and amendments made after that are not in it: some texts are old reprints, and the Rules of Court 2012 are as first gazetted, without any later amendment. The texts were cut into sections by a program, so a heading, a table or a form can be laid out differently from the printed page. The library holds the English text only. A search looks for the words of the question in the text; it does not understand meaning, so it works best with the words the law itself uses.
+- The drafting guides that come with the app were written as a starting draft and no lawyer has checked them. Until someone at the firm saves a guide, the assistant is told it is unchecked and says so in its answer.
+- Case notes are the assistant's reading of the documents and of what was said in a chat. Read them on the Notes tab and correct what is wrong: later chats take them as the firm's record.
+- An answer that looks up the law, saves notes or opens files is written in several requests to Claude, like one that changes a workflow, so it costs more than a plain answer.
 - "Week starts on" (Settings, General) is saved but nothing on the screens uses it yet: there is no calendar screen.
 - If two people change the same case, or the same Settings tab, at the same moment, the last save wins.
 
@@ -125,6 +133,26 @@ The first two ask for the password without showing it. With no `--role`, the fir
 
 Two-step verification follows the usual standard (TOTP), so any authenticator app works. The key is kept encrypted with `APP_KEY`. The QR code needs the PHP `xmlwriter` extension; without it the key is shown to be typed by hand.
 
+## The law library
+
+The law texts are in `database/laws/`, one compressed file for each law. They are put into the database with:
+
+```sh
+php artisan laws:import
+```
+
+Run it once after installing, and again after an update that brings new or corrected law files; it reads only the files that changed. It needs PHP's zlib extension, which almost every host has. The people who look after the settings can also do this from My knowledge base, Law library, when new files are waiting. To add a law of your own, put a file in the same form into that folder and run the command.
+
+Where the texts come from, each fetched from the official publisher's website:
+
+- Federal Acts, the Federal Constitution and the Rules of Court 2012: the Federal Legislation Portal of the Attorney General's Chambers of Malaysia (lom.agc.gov.my).
+- Sarawak Ordinances: Sarawak LawNet of the State Attorney-General's Chambers, Sarawak (lawnet.sarawak.gov.my).
+- Sabah Ordinances, Enactments and the State Constitution: the State Attorney-General's Chambers, Sabah (sagc.sabah.gov.my).
+
+Under section 3 of the Copyright Act 1987, official texts of a legislative or regulatory nature are not literary works in which copyright subsists. The publishers give no warranty for their online copies, and neither does this app: the Gazette is the authority.
+
+The drafting guides are in `database/guides/` and are put into the database once, when the app is installed or updated. After that they are changed on the screen, and a later update does not overwrite them.
+
 ## Tests
 
 ```sh
@@ -140,14 +168,14 @@ The web server must serve only the `public/` folder. If the domain points at the
 3. In cPanel open Domains, choose Manage beside the domain, and set its document root to the `public` folder inside the project, for example `portal.example.com/public`. Do this before the site is used.
 4. `composer install --no-dev --optimize-autoloader`. The tests need the development packages, so run them on your own computer, not on the server.
 5. Copy `.env.example` to `.env`, then set `APP_ENV=production`, `APP_DEBUG=false`, `APP_URL` (the full `https://` address), `DB_CONNECTION=mariadb`, the database lines and `ANTHROPIC_API_KEY`. Run `php artisan key:generate`. Never leave `APP_DEBUG=true` on the server: an error page would then show the settings.
-6. `php artisan migrate --force`, then `php artisan user:create name@firm.com`.
+6. `php artisan migrate --force`, then `php artisan laws:import` (it fills the law library and takes a minute or two), then `php artisan user:create name@firm.com`.
 7. `php artisan config:cache && php artisan route:cache && php artisan view:cache`. Run this line again after every change to `.env` and after every `git pull`.
 8. In cPanel's MultiPHP INI Editor choose the domain and set `upload_max_filesize` and `post_max_size` to at least 32M, and `memory_limit` to at least 512M, so that large PDFs can be uploaded and sent. Do this after step 3: the editor saves its file in the document root, and PHP does not read one that sits above it.
 9. Add a cron job that runs every minute: `php /path/to/artisan schedule:run`. It makes the backups, deletes unused uploads each night, and deletes old chats if the firm set a time for that. Without it none of these run by themselves.
 
 Many shared hosts refuse `PUT`, `PATCH` and `DELETE` requests with a 403 page before they reach the app. The screens therefore send every change as `POST` and name the real method in the `X-HTTP-Method-Override` header and a `_method` field, which Laravel reads.
 
-To update the server later: `git pull`, `composer install --no-dev --optimize-autoloader`, `php artisan migrate --force`, then the line in step 7.
+To update the server later: `git pull`, `composer install --no-dev --optimize-autoloader`, `php artisan migrate --force`, `php artisan laws:import`, then the line in step 7.
 
 If the host does not allow the document root to be changed, add these lines at the top of the `.htaccess` in the project folder, above the lines cPanel wrote there. They send every request into `public/`. This has not been tried on a live host.
 

@@ -786,7 +786,113 @@
     'This file is part of a chat and stays with it.', 'Fail ini sebahagian daripada chat dan kekal bersamanya.',
 
     /* Confirm dialog */
-    'Delete', 'Padam'
+    'Delete', 'Padam',
+
+    /* Memories: case notes, the law library, the drafting guides */
+    'Memory', 'Memori',
+    'What the assistant keeps and works from, besides the chat in front of it.', 'Apa yang pembantu simpan dan gunakan, selain chat di hadapannya.',
+    'Law library', 'Pustaka undang-undang',
+    'The assistant reads a provision in the firm’s law library before it says what the provision provides. Off: it answers from its own knowledge only.', 'Pembantu membaca peruntukan dalam pustaka undang-undang firma sebelum menyatakan apa yang diperuntukkan. Mati: ia menjawab daripada pengetahuannya sendiri sahaja.',
+    'Case notes', 'Nota kes',
+    'The assistant notes the key points of a case and keeps them up to date, so the next chat starts from them. Off: it reads the notes and only people change them.', 'Pembantu mencatat perkara penting sesuatu kes dan mengemas kininya, supaya chat seterusnya bermula daripadanya. Mati: ia membaca nota dan hanya orang yang mengubahnya.',
+    'Drafting guides', 'Panduan drafting',
+    'Before it drafts a document, the assistant reads the firm’s guide for that kind of document.', 'Sebelum menderaf dokumen, pembantu membaca panduan firma untuk jenis dokumen itu.',
+    'Open case files only when needed', 'Buka fail kes hanya apabila perlu',
+    'Off: every file of an imported case folder goes to the assistant, which is the most thorough. On: the first chat reads them all and describes each one; later chats get the descriptions and open only the files a question needs, which costs less on large folders.', 'Mati: setiap fail dalam folder kes yang diimport dihantar kepada pembantu, iaitu cara paling teliti. Hidup: chat pertama membaca semuanya dan menerangkan setiap satu; chat seterusnya menerima keterangan itu dan hanya membuka fail yang diperlukan oleh soalan, jadi kosnya lebih rendah untuk folder besar.',
+    'Add a case note', 'Tambah nota kes',
+    'Change this case note', 'Ubah nota kes ini',
+    'The assistant reads the notes each time this case is brought into a chat.', 'Pembantu membaca nota ini setiap kali kes ini dibawa masuk ke dalam chat.',
+    'Topic', 'Topik',
+    'Note', 'Nota',
+    'Save note', 'Simpan nota',
+    'Add note', 'Tambah nota',
+    'Facts', 'Fakta',
+    'Parties', 'Pihak-pihak',
+    'Key dates', 'Tarikh penting',
+    'Position and strategy', 'Pendirian dan strategi',
+    'Decisions and instructions', 'Keputusan dan arahan',
+    'Open points', 'Perkara belum selesai',
+    'What is worth knowing about this case from one chat to the next. The assistant reads these notes each time the case is brought into a chat, and adds to them as it learns about the case. Correct anything that is wrong: the assistant takes the notes as the firm’s record.', 'Apa yang patut diketahui tentang kes ini dari satu chat ke chat seterusnya. Pembantu membaca nota ini setiap kali kes dibawa masuk ke dalam chat, dan menambahnya apabila ia mengetahui lebih lanjut tentang kes. Betulkan apa-apa yang salah: pembantu menganggap nota ini sebagai rekod firma.',
+    'What is worth knowing about this case from one chat to the next. The assistant reads these notes each time the case is brought into a chat. Correct anything that is wrong: the assistant takes the notes as the firm’s record.', 'Apa yang patut diketahui tentang kes ini dari satu chat ke chat seterusnya. Pembantu membaca nota ini setiap kali kes dibawa masuk ke dalam chat. Betulkan apa-apa yang salah: pembantu menganggap nota ini sebagai rekod firma.',
+    'No notes yet. Start a chat with this case and the assistant notes its key points, or add a note yourself.', 'Belum ada nota. Mulakan chat dengan kes ini dan pembantu akan mencatat perkara pentingnya, atau tambah nota sendiri.',
+    'No notes yet. Add the key points of this case, so every chat about it starts from them.', 'Belum ada nota. Tambah perkara penting kes ini, supaya setiap chat tentangnya bermula daripadanya.',
+    'Written by', 'Ditulis oleh',
+    'The assistant', 'Pembantu',
+    'Change this note', 'Ubah nota ini',
+    'Delete this note', 'Padam nota ini',
+    'Delete this note?', 'Padam nota ini?',
+    'The note was changed.', 'Nota telah diubah.',
+    'The note was added.', 'Nota telah ditambah.',
+    'The note could not be saved. Check the connection, then try again.', 'Nota tidak dapat disimpan. Semak sambungan, kemudian cuba lagi.',
+    'The note could not be deleted. Check the connection, then try again.', 'Nota tidak dapat dipadam. Semak sambungan, kemudian cuba lagi.',
+    'Write the note first.', 'Tulis nota dahulu.',
+    'A note needs some text.', 'Nota memerlukan teks.',
+    'Open the notes', 'Buka nota',
+    'Undone. The notes are as they were before this answer.', 'Dibuat asal. Nota kembali seperti sebelum jawapan ini.',
+    'Undo these notes?', 'Buat asal nota ini?',
+    'The notes were undone.', 'Nota telah dibuat asal.',
+    'Read in the firm’s law library', 'Dibaca dalam pustaka undang-undang firma',
+    'What the assistant works from: the documents of each case, the text of the law, and the firm’s own way of drafting.', 'Bahan kerja pembantu: dokumen setiap kes, teks undang-undang, dan cara firma sendiri menderaf.',
+    'Case folders', 'Folder kes',
+    'Parts of the knowledge base', 'Bahagian pangkalan pengetahuan',
+    'The law library could not be loaded. Check the connection, then open this tab again.', 'Pustaka undang-undang tidak dapat dimuatkan. Semak sambungan, kemudian buka tab ini semula.',
+    'Loading the law library…', 'Memuatkan pustaka undang-undang…',
+    'The law library is empty. Ask an admin to update it here.', 'Pustaka undang-undang kosong. Minta admin mengemas kininya di sini.',
+    'New laws came with the last update', 'Undang-undang baharu tiba bersama kemas kini terakhir',
+    'The laws are not in the library yet', 'Undang-undang belum dimasukkan ke dalam pustaka',
+    'Update the library', 'Kemas kini pustaka',
+    'Updating the library…', 'Mengemas kini pustaka…',
+    'Type a law’s name to find it, or words to search the text', 'Taip nama undang-undang untuk mencarinya, atau perkataan untuk mencari dalam teks',
+    'Find a law or search the text', 'Cari undang-undang atau cari dalam teks',
+    'All places', 'Semua tempat',
+    'Federal', 'Persekutuan',
+    'Search the text', 'Cari dalam teks',
+    'Show the list of laws', 'Tunjukkan senarai undang-undang',
+    'Searching the library…', 'Mencari dalam pustaka…',
+    'Nothing in the library matches these words. Try fewer words, or the words the law itself uses.', 'Tiada apa-apa dalam pustaka yang sepadan dengan perkataan ini. Cuba kurangkan perkataan, atau guna perkataan yang digunakan oleh undang-undang itu sendiri.',
+    'Law', 'Undang-undang',
+    'Place', 'Tempat',
+    'Provisions', 'Peruntukan',
+    'Text as at', 'Teks setakat',
+    'No date given', 'Tiada tarikh diberi',
+    'No law in the library has this name. Press Search the text to look for the words inside the laws.', 'Tiada undang-undang dalam pustaka dengan nama ini. Tekan Cari dalam teks untuk mencari perkataan itu di dalam undang-undang.',
+    'The library could not be searched. Check the connection, then try again.', 'Carian dalam pustaka tidak dapat dibuat. Semak sambungan, kemudian cuba lagi.',
+    'Opening the law…', 'Membuka undang-undang…',
+    'The law could not be opened. Check the connection, then try again.', 'Undang-undang tidak dapat dibuka. Semak sambungan, kemudian cuba lagi.',
+    'A copy for reference, not the Gazette text. Amendments made after the date above are not in it.', 'Salinan untuk rujukan, bukan teks Warta. Pindaan yang dibuat selepas tarikh di atas tiada di dalamnya.',
+    'Search the text of this law', 'Cari dalam teks undang-undang ini',
+    'Show all provisions', 'Tunjukkan semua peruntukan',
+    'Searching this law…', 'Mencari dalam undang-undang ini…',
+    'This provision could not be opened. The library may have been updated since the answer was written.', 'Peruntukan ini tidak dapat dibuka. Pustaka mungkin telah dikemas kini selepas jawapan ditulis.',
+    'Open the whole law', 'Buka seluruh undang-undang',
+    'The library could not be updated. Try again, or run “php artisan laws:import” on the server.', 'Pustaka tidak dapat dikemas kini. Cuba lagi, atau jalankan “php artisan laws:import” di pelayan.',
+    'How this firm writes each kind of document: what to check first, the structure, the style and the mistakes to avoid. The assistant reads the guide before it drafts that kind of document. The guides that came with the application are a starting draft that no lawyer has checked: read each one, correct it to the firm’s practice and save it.', 'Cara firma ini menulis setiap jenis dokumen: apa yang perlu disemak dahulu, struktur, gaya dan kesilapan yang perlu dielakkan. Pembantu membaca panduan itu sebelum menderaf dokumen jenis tersebut. Panduan yang datang bersama aplikasi ialah deraf permulaan yang belum disemak oleh mana-mana peguam: baca setiap satu, betulkan mengikut amalan firma dan simpan.',
+    'How this firm writes each kind of document: what to check first, the structure, the style and the mistakes to avoid. The assistant reads the guide before it drafts that kind of document. The guides that came with the application are a starting draft that no lawyer has checked; an admin can correct them to the firm’s practice.', 'Cara firma ini menulis setiap jenis dokumen: apa yang perlu disemak dahulu, struktur, gaya dan kesilapan yang perlu dielakkan. Pembantu membaca panduan itu sebelum menderaf dokumen jenis tersebut. Panduan yang datang bersama aplikasi ialah deraf permulaan yang belum disemak oleh mana-mana peguam; admin boleh membetulkannya mengikut amalan firma.',
+    'Add guide', 'Tambah panduan',
+    'The drafting guides could not be loaded. Check the connection, then open this tab again.', 'Panduan drafting tidak dapat dimuatkan. Semak sambungan, kemudian buka tab ini semula.',
+    'Loading the drafting guides…', 'Memuatkan panduan drafting…',
+    'No drafting guides yet.', 'Belum ada panduan drafting.',
+    'No drafting guides yet. Add the first one: how the firm writes a letter of demand, for example.', 'Belum ada panduan drafting. Tambah yang pertama: contohnya, cara firma menulis surat tuntutan.',
+    'Guide', 'Panduan',
+    'Not checked yet', 'Belum disemak',
+    'Not checked by the firm yet', 'Belum disemak oleh firma',
+    'Not checked by the firm yet.', 'Belum disemak oleh firma.',
+    'Add a drafting guide', 'Tambah panduan drafting',
+    'Change this drafting guide', 'Ubah panduan drafting ini',
+    'The assistant reads this guide before it drafts a document of this kind.', 'Pembantu membaca panduan ini sebelum menderaf dokumen jenis ini.',
+    'Use it when', 'Gunakan apabila',
+    'For example, Letter of undertaking', 'Contohnya, Surat aku janji',
+    'For example, the client must give a written undertaking', 'Contohnya, klien perlu memberi aku janji bertulis',
+    'Write what to check first, the structure, the firm’s style and the mistakes to avoid. Saving records the guide as checked by you.', 'Tulis apa yang perlu disemak dahulu, struktur, gaya firma dan kesilapan yang perlu dielakkan. Apabila disimpan, panduan ini direkodkan sebagai telah disemak oleh anda.',
+    'Edit guide', 'Sunting panduan',
+    'Save guide', 'Simpan panduan',
+    'The guide could not be saved. Check the connection, then try again.', 'Panduan tidak dapat disimpan. Semak sambungan, kemudian cuba lagi.',
+    'The guide could not be deleted. Check the connection, then try again.', 'Panduan tidak dapat dipadam. Semak sambungan, kemudian cuba lagi.',
+    'The guide was saved, and is recorded as checked by you.', 'Panduan telah disimpan, dan direkodkan sebagai telah disemak oleh anda.',
+    'The guide was added.', 'Panduan telah ditambah.',
+    'The assistant no longer has this guide when it drafts. This cannot be undone.', 'Pembantu tidak lagi mempunyai panduan ini semasa menderaf. Tindakan ini tidak boleh dibuat asal.',
+    'Give the guide a title.', 'Beri tajuk kepada panduan.',
+    'Write the guide first.', 'Tulis panduan dahulu.',
   ];
 
   /* The same English word with another meaning in a table heading. */
@@ -908,6 +1014,53 @@
   add('The workflow of “(.+)” has been changed since this answer, so the answer’s changes cannot be undone in one go\\. Change the steps on the Case screen instead\\.', function (m) {
     return 'Aliran kerja “' + m[1] + '” telah diubah selepas jawapan ini, jadi perubahan jawapan ini tidak boleh dibuat asal sekali gus. Ubah langkah di skrin Kes.';
   });
+  /* Memories: case notes, the law library, the drafting guides */
+  var TOPIC_MS = { 'Facts': 'Fakta', 'Parties': 'Pihak-pihak', 'Key dates': 'Tarikh penting', 'Position and strategy': 'Pendirian dan strategi', 'Decisions and instructions': 'Keputusan dan arahan', 'Open points': 'Perkara belum selesai' };
+  function noteLine(s) {
+    var m = /^Noted under (.+?): (“.+)$/.exec(s);
+    if (m) return 'Dicatat di bawah ' + (TOPIC_MS[m[1]] || m[1]) + ': ' + m[2];
+    m = /^Changed the note under (.+?): (“.+)$/.exec(s);
+    if (m) return 'Mengubah nota di bawah ' + (TOPIC_MS[m[1]] || m[1]) + ': ' + m[2];
+    m = /^Deleted the note under (.+?): (“.+)$/.exec(s);
+    return m ? 'Memadam nota di bawah ' + (TOPIC_MS[m[1]] || m[1]) + ': ' + m[2] : null;
+  }
+  add('((?:Noted under|Changed the note under|Deleted the note under) .+)', function (m) { return noteLine(m[1]); });
+  add('Case notes: (.+)', function (m) { return 'Nota kes: ' + (noteLine(m[1]) || m[1]); });
+  add('Case notes saved: (.+)', function (m) { return 'Nota kes disimpan: ' + m[1]; });
+  add('Case notes undone: (.+)', function (m) { return 'Nota kes dibuat asal: ' + m[1]; });
+  add('Notes \\((\\d+)\\)', function (m) { return 'Nota (' + m[1] + ')'; });
+  add('The notes of “(.+)” go back to how they were before this answer\\. Nothing else about the case changes\\.', function (m) {
+    return 'Nota “' + m[1] + '” kembali seperti sebelum jawapan ini. Perkara lain tentang kes tidak berubah.';
+  });
+  add('The notes of “(.+)” have been changed since this answer, so the answer’s notes cannot be undone in one go\\. Change the notes on the Case screen instead\\.', function (m) {
+    return 'Nota “' + m[1] + '” telah diubah selepas jawapan ini, jadi nota jawapan ini tidak boleh dibuat asal sekali gus. Ubah nota di skrin Kes.';
+  });
+  add('The note is removed from “(.+)”, and the assistant no longer reads it\\. This cannot be undone\\.', function (m) {
+    return 'Nota ini dibuang daripada “' + m[1] + '”, dan pembantu tidak lagi membacanya. Tindakan ini tidak boleh dibuat asal.';
+  });
+  add('A note takes up to (\\d+) characters\\. Keep it to the point, or split it into two notes\\.', function (m) { return 'Satu nota memuatkan sehingga ' + m[1] + ' aksara. Ringkaskan, atau pecahkan kepada dua nota.'; });
+  add('The case already has this note, with id (\\d+)\\.', function (m) { return 'Kes ini sudah mempunyai nota ini, dengan id ' + m[1] + '.'; });
+  add('Searching (the law library|the .+?) for “(.+)”', function (m) { return 'Mencari dalam ' + (m[1] === 'the law library' ? 'pustaka undang-undang' : m[1].replace(/^the /, '')) + ': “' + m[2] + '”'; });
+  add('Reading the (.+)', function (m) { return /^firm’s guide: /.test(m[1]) ? 'Membaca panduan firma: ' + m[1].replace(/^firm’s guide: /, '') : 'Membaca ' + m[1]; });
+  add('Opening “(.+)”', function (m) { return 'Membuka “' + m[1] + '”'; });
+  add('Described (\\d+) documents? for later chats', function (m) { return 'Menerangkan ' + m[1] + ' dokumen untuk chat akan datang'; });
+  add('The text of (\\d+) laws? kept on the firm’s server: Federal Acts, the laws of Sabah and the laws of Sarawak\\. The assistant reads a provision here before it says what the provision provides\\. Each text is current to the date shown beside it, so check for later amendments before you rely on it\\.', function (m) {
+    return 'Teks ' + m[1] + ' undang-undang yang disimpan di pelayan firma: Akta Persekutuan, undang-undang Sabah dan undang-undang Sarawak. Pembantu membaca peruntukan di sini sebelum menyatakan apa yang diperuntukkan. Setiap teks adalah setakat tarikh yang ditunjukkan di sebelahnya, jadi semak pindaan kemudian sebelum anda bergantung padanya.';
+  });
+  add('(\\d+) laws? came with the application and (\\d+) are in the library\\. Putting them in takes a minute or two\\.', function (m) {
+    return m[1] + ' undang-undang datang bersama aplikasi dan ' + m[2] + ' sudah ada dalam pustaka. Memasukkannya mengambil masa satu atau dua minit.';
+  });
+  add('The law library now holds (\\d+) laws?\\.', function (m) { return 'Pustaka undang-undang kini mengandungi ' + m[1] + ' undang-undang.'; });
+  add('Copied from (.+)', function (m) { return 'Disalin daripada ' + m[1]; });
+  add('Text as at (.+?)\\. A copy for reference from (.+)\\. Check for later amendments before you rely on it\\.', function (m) {
+    return 'Teks setakat ' + m[1] + '. Salinan untuk rujukan daripada ' + m[2] + '. Semak pindaan kemudian sebelum anda bergantung padanya.';
+  });
+  add('The source gives no date for this text\\. A copy for reference from (.+)\\. Check for later amendments before you rely on it\\.', function (m) {
+    return 'Sumber tidak memberi tarikh bagi teks ini. Salinan untuk rujukan daripada ' + m[1] + '. Semak pindaan kemudian sebelum anda bergantung padanya.';
+  });
+  add('Checked by (.+), (.+?)(\\.?)', function (m) { return 'Disemak oleh ' + m[1] + ', ' + m[2] + m[3]; });
+  add('A guide takes up to ([\\d,]+) characters\\. Shorten it, or split it into two guides\\.', function (m) { return 'Satu panduan memuatkan sehingga ' + m[1] + ' aksara. Pendekkan, atau pecahkan kepada dua panduan.'; });
+  add('The firm keeps up to (\\d+) drafting guides\\. Delete one first\\.', function (m) { return 'Firma menyimpan sehingga ' + m[1] + ' panduan drafting. Padam satu dahulu.'; });
   add('(Claude [\\w .\\-]+?) \\((most thorough|faster, lower cost|fastest)\\)', function (m) {
     return m[1] + ' (' + { 'most thorough': 'paling teliti', 'faster, lower cost': 'lebih pantas, kos lebih rendah', 'fastest': 'paling pantas' }[m[2]] + ')';
   });
@@ -1215,7 +1368,7 @@
   /* Free text that people or Claude wrote: never looked at. */
   var SKIP_CLASS = ['paper', 'draft-body', 'draft-title', 'h-title', 'file-link', 'chip', 'question', 's-name', 'out-name', 'note'];
   /* The app's own labels inside the chat thread, used only when THREAD_UI is on. */
-  var CHROME_CLASS = ['who', 'usage', 'turn-note', 'thread-wait', 'arch-bar', 'arch-end', 'draft-head', 'status', 'src-more', 'notes', 'ref', 'thought', 'wf-lines', 'wf-note'];
+  var CHROME_CLASS = ['who', 'usage', 'turn-note', 'thread-wait', 'arch-bar', 'arch-end', 'draft-head', 'status', 'src-more', 'notes', 'ref', 'thought', 'wf-lines', 'wf-note', 'lib-title'];
 
   function classOf(n) { var c = n.getAttribute && n.getAttribute('class'); return c ? ' ' + c + ' ' : ''; }
   function hasAny(cl, list) { for (var k = 0; k < list.length; k++) if (cl.indexOf(' ' + list[k] + ' ') > -1) return true; return false; }

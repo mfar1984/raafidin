@@ -6,6 +6,8 @@ use App\Models\ActivityLog;
 use App\Models\ChatFile;
 use App\Models\FirmSetting;
 use App\Models\LegalCase;
+use App\Support\CaseNoteRefused;
+use App\Support\CaseNotes;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
@@ -99,6 +101,50 @@ class CaseController extends Controller
         ActivityLog::record('Files', 'Deleted a file from a case folder', $case->name.': '.$name, $request->user());
 
         return response()->json(['deleted' => true]);
+    }
+
+    /**
+     * Adds a note to the case, or with a note in the address changes that note.
+     * The notes are saved apart from the rest of the case, so that the screen and the assistant do not overwrite each other.
+     */
+    public function saveNote(Request $request, LegalCase $case, ?int $note = null): JsonResponse
+    {
+        $data = $request->validate([
+            'topic' => [$note === null ? 'required' : 'sometimes', 'string', 'max:40'],
+            'text' => [$note === null ? 'required' : 'sometimes', 'string', 'max:'.(CaseNotes::TEXT_MAX * 2)],
+        ], ['text.required' => 'Write the note first.']);
+
+        try {
+            $result = CaseNotes::put($case->notes, $note, $data['topic'] ?? null, $data['text'] ?? null, 'person', $request->user()->name);
+        } catch (CaseNoteRefused $e) {
+            throw ValidationException::withMessages(['text' => $e->getMessage()]);
+        }
+
+        return $this->notesSaved($request, $case, $result, $note === null ? 'Added a case note' : 'Changed a case note');
+    }
+
+    public function destroyNote(Request $request, LegalCase $case, int $note): JsonResponse
+    {
+        try {
+            $result = CaseNotes::drop($case->notes, $note);
+        } catch (CaseNoteRefused $e) {
+            throw ValidationException::withMessages(['text' => $e->getMessage()]);
+        }
+
+        return $this->notesSaved($request, $case, $result, 'Deleted a case note');
+    }
+
+    /**
+     * @param  array{notes: list<array<string, mixed>>, line: string}  $result
+     */
+    private function notesSaved(Request $request, LegalCase $case, array $result, string $action): JsonResponse
+    {
+        $case->notes = $result['notes'];
+        $case->updated_at = now();
+        $case->save();
+        ActivityLog::record('Case', $action, \Illuminate\Support\Str::limit($case->name.': '.$result['line'], 250, '…'), $request->user());
+
+        return response()->json(['notes' => $result['notes'], 'updated' => $case->updated_at->toIso8601String()]);
     }
 
     /**

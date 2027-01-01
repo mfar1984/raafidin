@@ -90,13 +90,20 @@ class Chat extends Model
      */
     public function caseIds(): array
     {
-        return ChatFile::query()
+        $byFile = ChatFile::query()
             ->join('chat_file_chat_message as link', 'link.chat_file_id', '=', 'chat_files.id')
             ->join('chat_messages as m', 'm.id', '=', 'link.chat_message_id')
             ->where('m.chat_id', $this->id)->where('m.part', 0)
             ->whereNotNull('link.folder')->whereNotNull('chat_files.legal_case_id')
             ->distinct()->orderBy('chat_files.legal_case_id')->pluck('chat_files.legal_case_id')
             ->map(fn ($id) => (int) $id)->all();
+
+        // A question also names its cases itself, for a folder that came into the chat without any of its files.
+        $named = $this->messages()->where('part', 0)->whereNotNull('case_ids')->pluck('case_ids')->flatten()->map(fn ($id) => (int) $id)->all();
+        $all = array_values(array_unique(array_merge($byFile, $named)));
+        sort($all);
+
+        return $all;
     }
 
     /**

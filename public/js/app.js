@@ -358,6 +358,7 @@
     }
     if (live) return a;
     (t.changes || []).forEach(ch => block(null, true).append(changesEl(t, ch)));
+    if ((t.library || []).length) block(null, true).append(libraryEl(t.library));
     if (t.usage) turn.append(el('p', 'usage', esc(usageText(t.usage))));
     if (t.cut) turn.append(el('p', 'turn-note', 'The answer reached the length limit and stops here. Ask for the rest in a new question.'));
     if (t.error) { const p = el('p', 'turn-note is-error'); p.setAttribute('role', 'alert'); p.textContent = t.error; turn.append(p); }
@@ -452,7 +453,7 @@
     });
     return used;
   }
-  const turnOf = t => ({ id: t.id, text: t.text, used: usedOf(t.files), answer: t.answer || '', error: t.error || null, cut: !!t.cut, usage: t.usage || null, changes: t.changes || null });
+  const turnOf = t => ({ id: t.id, text: t.text, used: usedOf(t.files), answer: t.answer || '', error: t.error || null, cut: !!t.cut, usage: t.usage || null, changes: t.changes || null, library: t.library || null });
   /* The tokens an answer used and what they cost, in a sentence. The cost is worked out on the server from the list price. */
   const count = n => Number(n).toLocaleString('en-MY');
   const money = v => v < 0.1 ? v.toFixed(4) : v.toFixed(2);
@@ -557,12 +558,13 @@
                these are shown only while it has stopped writing to change a workflow. */
             if (!data.title || (t.answer && !status.isConnected)) return;
             note(data.title);
-          } else if (event === 'workflow') {
-            /* The assistant changed a case's workflow: the case as it now stands, or one line saying what was changed. */
+          } else if (event === 'workflow' || event === 'notes' || event === 'library' || event === 'files' || event === 'guides') {
+            /* The assistant used one of its tools: it changed a case's workflow or notes (the case as it now stands,
+               or one line saying what was changed), looked something up in the law library, opened a file, or read a guide. */
             if (data.cases) { takeCases(data.cases); return; }
             if (!data.line) return;
             if (!status.isConnected) { steps.innerHTML = ''; titled = false; turn.append(steps, status); }
-            note('Workflow: ' + data.line);
+            note((event === 'workflow' ? 'Workflow: ' : event === 'notes' ? 'Case notes: ' : '') + data.line);
           } else if (event === 'text') {
             clearTimeout(slow);
             if (status.isConnected) { status.remove(); steps.remove(); }
@@ -573,6 +575,7 @@
             if (data.files) t.used = usedOf(data.files);
             t.usage = data.usage || null;
             t.changes = data.changes || null;
+            t.library = data.library || null;
             finished = true;
           }
         });
@@ -796,6 +799,7 @@
   const notReady = () => casesState === 'ready' ? '' : '<p class="empty">' + (casesState === 'failed' ? 'The cases could not be loaded. Check the connection, then reload the page.' : 'Loading the cases…') + '</p>';
 
   function renderKb() {
+    if (kbView.name === 'law') { renderLaw(); return; }
     const c = kbView.name === 'case' ? cases.find(x => x.id === kbView.id) : null;
     if (c) {
       const ready = c.files.filter(f => f.id).length;
@@ -834,9 +838,12 @@
     const fileCount = k => k.loaded ? chatFiles(k).length : k.files;
     const withFiles = chats.filter(k => k.id && fileCount(k));
     kbView = { name: 'list' };
-    kbBody.innerHTML =
-      '<h1 class="view-title">My knowledge base</h1>' +
-      '<p class="lede">Every case registered under Case has a folder here for its documents. In a chat, import the folder and the assistant reads it directly, with no second upload.</p>' +
+    const head = '<h1 class="view-title">My knowledge base</h1>' +
+      '<p class="lede">What the assistant works from: the documents of each case, the text of the law, and the firm’s own way of drafting.</p>' + kbTabs();
+    if (kbTab === 'laws') { kbBody.innerHTML = head + lawsHtml(); loadLaws(); narrowLaws(); return; }
+    if (kbTab === 'guides') { kbBody.innerHTML = head + guidesHtml(); loadGuides(); return; }
+    kbBody.innerHTML = head +
+      '<p class="kb-hint">Every case registered under Case has a folder here for its documents. In a chat, import the folder and the assistant reads it directly, with no second upload.</p>' +
       '<div class="kb-actions"><button type="button" class="btn-solid" data-act="upload"' + (casesState === 'ready' ? '' : ' disabled') + '>Upload files</button></div>' +
       (notReady() || (cases.length
         ? '<table class="tbl"><thead><tr><th>Case</th><th class="opt">Case number</th><th>Files</th><th class="opt">Last updated</th><th class="acts">Action</th></tr></thead><tbody>' +
@@ -903,6 +910,7 @@
   let pending = [];
 
   kbBody.addEventListener('click', e => {
+    const m = e.target.closest('[data-m]'); if (m) { memoryAction(m); return; }
     const open = e.target.closest('[data-case]');
     if (open) { kbNotes = []; kbView = { name: 'case', id: +open.dataset.case }; renderKb(); window.scrollTo(0, 0); return; }
     const folder = e.target.closest('[data-chatfolder]');
@@ -1083,12 +1091,14 @@
      The assistant can add, change and delete steps when it is asked to. Each answer that did so lists its changes here,
      case by case, and they can be undone as long as nobody has changed that workflow since. */
   function changesEl(t, ch) {
+    const notes = ch.kind === 'notes', kind = notes ? 'notes' : 'workflow';
     const box = el('div', 'draft wf' + (ch.undone ? ' is-undone' : '')); box.turn = t;
-    box.innerHTML = '<div class="draft-head">' + svg(ICON.flow) + '<span class="wf-title">' + (ch.undone ? 'Workflow changes undone: ' : 'Workflow changed: ') + esc(ch.name) + '</span>' +
-      '<button type="button" data-w="open" data-id="' + ch.case + '">Open the case</button>' +
-      (ch.undone ? '' : '<button type="button" data-w="undo" data-id="' + ch.case + '">Undo</button>') + '</div>' +
+    box.innerHTML = '<div class="draft-head">' + svg(notes ? ICON.doc : ICON.flow) + '<span class="wf-title">' +
+      (notes ? (ch.undone ? 'Case notes undone: ' : 'Case notes saved: ') : (ch.undone ? 'Workflow changes undone: ' : 'Workflow changed: ')) + esc(ch.name) + '</span>' +
+      '<button type="button" data-w="open" data-kind="' + kind + '" data-id="' + ch.case + '">' + (notes ? 'Open the notes' : 'Open the case') + '</button>' +
+      (ch.undone ? '' : '<button type="button" data-w="undo" data-kind="' + kind + '" data-id="' + ch.case + '">Undo</button>') + '</div>' +
       '<ul class="wf-lines">' + ch.lines.map(l => '<li>' + esc(l) + '</li>').join('') + '</ul>' +
-      (ch.undone ? '<p class="wf-note">Undone. The workflow is as it was before this answer.</p>' : '');
+      (ch.undone ? '<p class="wf-note">' + (notes ? 'Undone. The notes are as they were before this answer.' : 'Undone. The workflow is as it was before this answer.') + '</p>' : '');
     return box;
   }
   /* Cases the server sent because their workflow changed: they replace this screen's copies. */
@@ -1103,21 +1113,289 @@
     if (!views.kb.hidden) renderKb();
   }
   function workflowAction(btn) {
-    const box = btn.closest('.wf'), t = box.turn, id = +btn.dataset.id, chat = current;
+    const box = btn.closest('.wf'), t = box.turn, id = +btn.dataset.id, chat = current, kind = btn.dataset.kind || 'workflow', notes = kind === 'notes';
     if (btn.dataset.w === 'open') {
-      if (cases.some(c => c.id === id)) openCase(id); else toast('This case is no longer in the register.');
+      if (!cases.some(c => c.id === id)) { toast('This case is no longer in the register.'); return; }
+      openCase(id);
+      if (notes) { caseView.tab = 'notes'; renderCases(); }
       return;
     }
-    const ch = (t.changes || []).find(x => x.case === id);
+    const ch = (t.changes || []).find(x => x.case === id && (x.kind || 'workflow') === kind);
     if (!ch || !chat || !t.id) return;
-    askConfirm('Undo these workflow changes?', 'The workflow of “' + ch.name + '” goes back to how it was before this answer. Nothing else about the case changes.', async () => {
-      const r = await callJson('POST', '/chats/' + chat.id + '/turns/' + t.id + '/undo', { case: id });
+    askConfirm(notes ? 'Undo these notes?' : 'Undo these workflow changes?', notes
+      ? 'The notes of “' + ch.name + '” go back to how they were before this answer. Nothing else about the case changes.'
+      : 'The workflow of “' + ch.name + '” goes back to how it was before this answer. Nothing else about the case changes.', async () => {
+      const r = await callJson('POST', '/chats/' + chat.id + '/turns/' + t.id + '/undo', { case: id, kind: kind });
       if (!r.ok) { toast(firstError(r, 'The changes could not be undone. Check the connection, then try again.')); return; }
       t.changes = r.data.changes; takeCases(r.data.cases);
       if (current === chat && box.isConnected) paintAnswer(box.closest('.turn'), t, false);
-      toast('The workflow changes were undone.');
+      toast(notes ? 'The notes were undone.' : 'The workflow changes were undone.');
     }, 'Undo changes');
   }
+
+  /* ---------- The firm's memories: case notes, the law library, the drafting guides ----------
+     The assistant works from these in every chat, and the people of the firm read and correct them here. */
+  const TOPICS = [['facts', 'Facts'], ['parties', 'Parties'], ['dates', 'Key dates'], ['position', 'Position and strategy'], ['decisions', 'Decisions and instructions'], ['open', 'Open points']];
+  const topicName = k => (TOPICS.find(t => t[0] === k) || [k, k])[1];
+
+  /* The Notes tab of a case. */
+  function notesHtml(c) {
+    const notes = c.notes || [];
+    let html = '<div class="card-head sub"><div><h3>Case notes</h3><p>What is worth knowing about this case from one chat to the next. The assistant reads these notes each time the case is brought into a chat' +
+      (settings.ai.casenotes ? ', and adds to them as it learns about the case' : '') + '. Correct anything that is wrong: the assistant takes the notes as the firm’s record.</p></div>' +
+      '<button type="button" class="btn-solid" data-c="note-add">Add note</button></div>';
+    if (!notes.length) return html + '<p class="empty">' + (settings.ai.casenotes ? 'No notes yet. Start a chat with this case and the assistant notes its key points, or add a note yourself.' : 'No notes yet. Add the key points of this case, so every chat about it starts from them.') + '</p>';
+    html += '<table class="tbl band"><thead><tr><th>Topic</th><th>Note</th><th class="opt">Written by</th><th class="opt">Date</th><th class="acts">Action</th></tr></thead><tbody>';
+    TOPICS.forEach(t => notes.filter(n => n.topic === t[0]).forEach(n => {
+      html += '<tr><td class="tight">' + esc(t[1]) + '</td><td class="main note-text">' + esc(n.text) + '</td>' +
+        '<td class="tight opt">' + (n.by === 'assistant' ? 'The assistant' : esc(n.who || '')) + '</td><td class="tight opt">' + relDay(new Date(n.at)) + '</td>' +
+        '<td class="acts">' + iconBtn('c', 'note-edit', 'edit', 'Change this note', n.id) + iconBtn('c', 'note-del', 'bin', 'Delete this note', n.id) + '</td></tr>';
+    }));
+    return html + '</tbody></table>';
+  }
+  const noteDlg = $('#note-dialog');
+  let noteFor = null;
+  function openNote(c, n) {
+    noteFor = { c: c, id: n ? n.id : null };
+    $('#note-title').textContent = n ? 'Change this case note' : 'Add a case note';
+    $('#note-topic').innerHTML = options(TOPICS, n ? n.topic : 'facts');
+    $('#note-text').value = n ? n.text : '';
+    showErr('#note-error', '');
+    noteDlg.showModal(); $('#note-text').focus();
+  }
+  $('#note-cancel').addEventListener('click', () => noteDlg.close());
+  $('#note-form').addEventListener('submit', async e => {
+    e.preventDefault();
+    const c = noteFor.c, id = noteFor.id;
+    const r = await callJson(id ? 'PUT' : 'POST', '/cases/' + c.id + '/notes' + (id ? '/' + id : ''), { topic: $('#note-topic').value, text: $('#note-text').value.trim() });
+    if (!r.ok) { showErr('#note-error', firstError(r, 'The note could not be saved. Check the connection, then try again.')); return; }
+    c.notes = r.data.notes; c.updated = new Date(r.data.updated);
+    noteDlg.close(); renderCases();
+    toast(id ? 'The note was changed.' : 'The note was added.');
+  });
+  function deleteNote(c, id) {
+    const n = (c.notes || []).find(x => x.id === id); if (!n) return;
+    askConfirm('Delete this note?', 'The note is removed from “' + c.name + '”, and the assistant no longer reads it. This cannot be undone.', async () => {
+      const r = await callJson('DELETE', '/cases/' + c.id + '/notes/' + id, {});
+      if (!r.ok) { toast(firstError(r, 'The note could not be deleted. Check the connection, then try again.')); return; }
+      c.notes = r.data.notes; c.updated = new Date(r.data.updated);
+      if (!views['case'].hidden) renderCases();
+    });
+  }
+
+  /* The provisions an answer read in the law library, law by law. Each opens the text it read. */
+  function libraryEl(reads) {
+    const box = el('div', 'lib'), by = {};
+    reads.forEach(r => { (by[r.law] = by[r.law] || { title: r.title, items: [] }).items.push(r); });
+    box.innerHTML = '<p class="lib-title">Read in the firm’s law library</p>' + Object.keys(by).map(slug =>
+      '<div class="lib-row"><span>' + esc(by[slug].title) + '</span>' + by[slug].items.map(r =>
+        '<button type="button" class="chip" data-lawref="' + esc(slug) + '" data-n="' + esc(r.number) + '" title="' + esc(r.heading || r.cite) + '">' + esc(r.cite) + '</button>').join('') + '</div>').join('');
+    return box;
+  }
+
+  /* ----- The law library ----- */
+  const PLACES = ['Federal', 'Sabah', 'Sarawak'];
+  let kbTab = 'folders';
+  let laws = null, lawFiles = 0, lawState = 'idle', lawFind = { q: '', place: '', hits: null, busy: false };
+  let lawOpen = null;      /* the law on the screen, with the list of its provisions */
+  const dayText = iso => { const d = new Date(iso + 'T00:00:00'); return fmtDate(d); };
+  const asAtText = l => l.asAtText || (l.asAt ? dayText(l.asAt) : 'No date given');
+  function kbTabs() {
+    return '<div class="tabs kb-tabs" role="tablist" aria-label="Parts of the knowledge base">' +
+      [['folders', 'Case folders'], ['laws', 'Law library'], ['guides', 'Drafting guides']].map(t =>
+        '<button type="button" role="tab" data-m="tab" data-id="' + t[0] + '" aria-selected="' + (kbTab === t[0]) + '">' + t[1] + '</button>').join('') + '</div>';
+  }
+  function loadLaws(again) {
+    if (lawState === 'loading' || (laws && !again)) return;
+    lawState = 'loading';
+    getJson('/laws').then(d => { laws = d.laws; lawFiles = d.files; lawState = 'ready'; }, () => { lawState = 'failed'; })
+      .then(() => { if (!views.kb.hidden && kbView.name === 'list' && kbTab === 'laws') renderKb(); });
+  }
+  const hitsHtml = hits => hits.length
+    ? '<ul class="law-hits">' + hits.map(h => '<li><button type="button" class="link" data-m="prov" data-id="' + esc(h.law) + '" data-n="' + esc(h.number) + '">' +
+        esc(h.title + ', ' + h.cite + (h.heading ? ': ' + h.heading : '')) + '</button><p>' + esc(h.snippet) + '</p></li>').join('') + '</ul>'
+    : '<p class="empty">Nothing in the library matches these words. Try fewer words, or the words the law itself uses.</p>';
+  function lawsHtml() {
+    if (lawState === 'failed') return '<p class="empty">The law library could not be loaded. Check the connection, then open this tab again.</p>';
+    if (!laws) return '<p class="empty">Loading the law library…</p>';
+    const update = canManage && lawFiles > laws.length
+      ? '<div class="flow-add"><div><b>' + (laws.length ? 'New laws came with the last update' : 'The laws are not in the library yet') + '</b><span>' + plural(lawFiles, 'law') + ' came with the application and ' + laws.length + ' are in the library. Putting them in takes a minute or two.</span></div><button type="button" class="btn tall" data-m="import">Update the library</button></div>' : '';
+    if (!laws.length) return update || '<p class="empty">The law library is empty. Ask an admin to update it here.</p>';
+    const shown = laws.filter(l => !lawFind.place || l.place === lawFind.place);
+    let html = '<p class="kb-hint">The text of ' + plural(laws.length, 'law') + ' kept on the firm’s server: Federal Acts, the laws of Sabah and the laws of Sarawak. The assistant reads a provision here before it says what the provision provides. Each text is current to the date shown beside it, so check for later amendments before you rely on it.</p>' + update +
+      '<form class="law-find" id="law-find"><input type="search" id="law-q" value="' + esc(lawFind.q) + '" placeholder="Type a law’s name to find it, or words to search the text" aria-label="Find a law or search the text">' +
+      '<select id="law-place" aria-label="Place">' + options([['', 'All places']].concat(PLACES.map(p => [p, p])), lawFind.place) + '</select>' +
+      '<button type="submit" class="btn-solid"' + (lawFind.busy ? ' disabled' : '') + '>Search the text</button>' +
+      (lawFind.hits ? '<button type="button" class="btn tall" data-m="find-clear">Show the list of laws</button>' : '') + '</form>';
+    if (lawFind.busy) return html + '<p class="empty">Searching the library…</p>';
+    if (lawFind.hits) return html + hitsHtml(lawFind.hits);
+    return html + '<table class="tbl band" id="law-table"><thead><tr><th>Law</th><th class="opt">Place</th><th class="opt">Provisions</th><th>Text as at</th></tr></thead><tbody>' +
+      shown.map(l => '<tr data-name="' + esc((l.title + ' ' + l.number).toLowerCase()) + '"><td class="main"><button type="button" class="link" data-m="law" data-id="' + esc(l.slug) + '">' + esc(l.title) + '</button><span class="row-sub">' + esc(l.number || l.kind) + '</span></td>' +
+        '<td class="tight opt">' + esc(l.place) + '</td><td class="tight opt">' + l.pieces + '</td><td class="tight">' + esc(asAtText(l)) + '</td></tr>').join('') +
+      '</tbody></table><p class="empty" id="law-none" hidden>No law in the library has this name. Press Search the text to look for the words inside the laws.</p>';
+  }
+  /* Typing narrows the list of laws by name, without redrawing it. */
+  function narrowLaws() {
+    const table = $('#law-table'); if (!table) return;
+    const words = lawFind.q.toLowerCase().split(/\s+/).filter(Boolean);
+    let n = 0;
+    $$('tbody tr', table).forEach(tr => { const on = words.every(w => tr.dataset.name.includes(w)); tr.hidden = !on; if (on) n++; });
+    $('#law-none').hidden = n > 0; table.hidden = n === 0;
+  }
+  async function searchLaws(law) {
+    const q = lawFind.q.trim(); if (!q) return;
+    lawFind.busy = true; renderKb();
+    let hits = null;
+    try { hits = await getJson('/laws/search?q=' + encodeURIComponent(q) + (law ? '&law=' + encodeURIComponent(law) : lawFind.place ? '&place=' + encodeURIComponent(lawFind.place) : '')); }
+    catch (err) { toast('The library could not be searched. Check the connection, then try again.'); }
+    lawFind.busy = false;
+    if (hits) { if (law && lawOpen && lawOpen.slug === law) lawOpen.hits = hits; else lawFind.hits = hits; }
+    if (!views.kb.hidden) renderKb();
+  }
+  function showLaw(slug) {
+    show('kb'); kbTab = 'laws'; kbView = { name: 'law', slug: slug }; lawFind.q = '';
+    if (!lawOpen || lawOpen.slug !== slug) {
+      lawOpen = null;
+      getJson('/laws/' + encodeURIComponent(slug)).then(d => { lawOpen = d; }, () => { lawOpen = { slug: slug, failed: true }; })
+        .then(() => { if (!views.kb.hidden && kbView.name === 'law' && kbView.slug === slug) renderKb(); });
+    }
+    renderKb(); window.scrollTo(0, 0);
+  }
+  function renderLaw() {
+    const l = lawOpen && lawOpen.slug === kbView.slug ? lawOpen : null;
+    const crumbs = '<nav class="crumbs" aria-label="Breadcrumb"><button type="button" class="link" data-act="back">My knowledge base</button><span aria-hidden="true">/</span><span>Law library</span>' + (l && !l.failed ? '<span aria-hidden="true">/</span><span>' + esc(l.title) + '</span>' : '') + '</nav>';
+    if (!l) { kbBody.innerHTML = crumbs + '<p class="thread-wait">Opening the law…</p>'; return; }
+    if (l.failed) { kbBody.innerHTML = crumbs + '<p class="thread-wait">The law could not be opened. Check the connection, then try again.</p>'; return; }
+    let html = crumbs + '<h1 class="view-title">' + esc(l.title) + '</h1><dl class="facts">' +
+      '<div><dt>Number</dt><dd>' + esc(l.number || 'Not set') + '</dd></div><div><dt>Place</dt><dd>' + esc(l.place) + '</dd></div>' +
+      '<div><dt>Text as at</dt><dd>' + esc(asAtText(l)) + '</dd></div><div><dt>Provisions</dt><dd>' + l.provisions.length + '</dd></div></dl>' +
+      '<p class="kb-hint">' + esc('Copied from ' + l.source + (l.fetched ? ' on ' + dayText(l.fetched) : '') + '.' + (l.edition ? ' ' + l.edition + '.' : '')) + '</p>' +
+      '<p class="kb-hint">A copy for reference, not the Gazette text. Amendments made after the date above are not in it.</p>' +
+      '<form class="law-find" id="law-find"><input type="search" id="law-q" value="' + esc(lawFind.q) + '" placeholder="Search the text of this law" aria-label="Search the text of this law">' +
+      '<button type="submit" class="btn-solid"' + (lawFind.busy ? ' disabled' : '') + '>Search the text</button>' +
+      (l.hits ? '<button type="button" class="btn tall" data-m="find-clear">Show all provisions</button>' : '') + '</form>';
+    if (lawFind.busy) html += '<p class="empty">Searching this law…</p>';
+    else if (l.hits) html += hitsHtml(l.hits);
+    else {
+      let part = null, open = false;
+      l.provisions.forEach(p => {
+        if (p.part !== part || !open) { html += (open ? '</ul>' : '') + (p.part ? '<h2 class="law-part">' + esc(p.part) + '</h2>' : '') + '<ul class="law-list">'; part = p.part; open = true; }
+        html += '<li><button type="button" data-m="prov" data-id="' + esc(l.slug) + '" data-n="' + esc(p.number) + '"><b>' + esc(p.cite) + '</b><span>' + esc(p.heading || '') + '</span></button></li>';
+      });
+      html += open ? '</ul>' : '';
+    }
+    kbBody.innerHTML = html;
+  }
+  /* One provision, in a dialog: its text as the library holds it, with the date the text is current to. */
+  const lawDlg = $('#law-dialog');
+  let lawShown = null;
+  async function openProvision(slug, n) {
+    let d;
+    try { d = await getJson('/laws/' + encodeURIComponent(slug) + '/provision?n=' + encodeURIComponent(n)); }
+    catch (err) { toast('This provision could not be opened. The library may have been updated since the answer was written.'); return; }
+    lawShown = d;
+    $('#law-title').textContent = d.title + ', ' + d.cite;
+    $('#law-meta').textContent = [d.heading, d.part].filter(Boolean).join('. ');
+    $('#law-meta').hidden = !d.heading && !d.part;
+    $('#law-text').textContent = d.text;
+    $('#law-source').textContent = (d.asAt ? 'Text as at ' + asAtText(d) + '.' : 'The source gives no date for this text.') + ' A copy for reference from ' + d.source + '. Check for later amendments before you rely on it.';
+    $('#law-prev').disabled = !d.before; $('#law-next').disabled = !d.after;
+    if (!lawDlg.open) lawDlg.showModal();
+    $('#law-text').scrollTop = 0;
+  }
+  $('#law-close').addEventListener('click', () => lawDlg.close());
+  $('#law-prev').addEventListener('click', () => { if (lawShown && lawShown.before) openProvision(lawShown.law, lawShown.before); });
+  $('#law-next').addEventListener('click', () => { if (lawShown && lawShown.after) openProvision(lawShown.law, lawShown.after); });
+  $('#law-whole').addEventListener('click', () => { lawDlg.close(); if (lawShown) showLaw(lawShown.law); });
+  document.addEventListener('click', e => { const r = e.target.closest('[data-lawref]'); if (r) openProvision(r.dataset.lawref, r.dataset.n); });
+
+  /* ----- The firm's drafting guides ----- */
+  let guides = null, guideState = 'idle';
+  function loadGuides() {
+    if (guideState === 'loading' || guides) return;
+    guideState = 'loading';
+    getJson('/guides').then(d => { guides = d; guideState = 'ready'; }, () => { guideState = 'failed'; })
+      .then(() => { if (!views.kb.hidden && kbView.name === 'list' && kbTab === 'guides') renderKb(); });
+  }
+  const checkedText = g => g.checkedBy ? 'Checked by ' + g.checkedBy + ', ' + fmtDate(new Date(g.checkedAt)) : 'Not checked by the firm yet';
+  function guidesHtml() {
+    let html = '<div class="card-head sub"><div><h3>Drafting guides</h3><p>How this firm writes each kind of document: what to check first, the structure, the style and the mistakes to avoid. The assistant reads the guide before it drafts that kind of document. The guides that came with the application are a starting draft that no lawyer has checked' +
+      (canManage ? ': read each one, correct it to the firm’s practice and save it.' : '; an admin can correct them to the firm’s practice.') + '</p></div>' +
+      (canManage ? '<button type="button" class="btn-solid" data-m="guide-add">Add guide</button>' : '') + '</div>';
+    if (guideState === 'failed') return html + '<p class="empty">The drafting guides could not be loaded. Check the connection, then open this tab again.</p>';
+    if (!guides) return html + '<p class="empty">Loading the drafting guides…</p>';
+    if (!guides.length) return html + '<p class="empty">No drafting guides yet.' + (canManage ? ' Add the first one: how the firm writes a letter of demand, for example.' : '') + '</p>';
+    return html + '<table class="tbl band"><thead><tr><th>Guide</th><th class="opt">Checked</th>' + (canManage ? '<th class="acts">Action</th>' : '') + '</tr></thead><tbody>' +
+      guides.map(g => '<tr><td class="main"><button type="button" class="link" data-m="guide" data-id="' + g.id + '">' + esc(g.title) + '</button><span class="row-sub">' + esc(g.when || '') + '</span></td>' +
+        '<td class="tight opt">' + (g.checkedBy ? esc(checkedText(g)) : '<span class="tag soft">Not checked yet</span>') + '</td>' +
+        (canManage ? '<td class="acts">' + iconBtn('m', 'guide-edit', 'edit', 'Change ' + esc(g.title), g.id) + iconBtn('m', 'guide-del', 'bin', 'Delete ' + esc(g.title), g.id) + '</td>' : '') + '</tr>').join('') +
+      '</tbody></table>';
+  }
+  const guideDlg = $('#guide-dialog');
+  let guideFor = null;
+  /* Shows a guide to read, or with edit the form to change it (or to write a new one). */
+  function openGuide(g, edit) {
+    guideFor = g;
+    $('#guide-title').textContent = !g ? 'Add a drafting guide' : edit ? 'Change this drafting guide' : g.title;
+    $('#guide-state').textContent = !g ? 'The assistant reads this guide before it drafts a document of this kind.' : edit ? checkedText(g) + '.' : [g.when, checkedText(g) + '.'].filter(Boolean).join(' ');
+    $('#guide-read').hidden = edit; $('#guide-fields').hidden = !edit;
+    $('#guide-save').hidden = !edit; $('#guide-edit').hidden = edit || !canManage;
+    $('#guide-cancel').textContent = edit ? 'Cancel' : 'Close';
+    ['#guide-name', '#guide-body'].forEach(id => { $(id).required = edit; });
+    if (edit) { $('#guide-name').value = g ? g.title : ''; $('#guide-when').value = g ? g.when : ''; $('#guide-body').value = g ? g.body : ''; }
+    else $('#guide-read').innerHTML = mdBlocks(g.body).map(b => b.html).join('');
+    showErr('#guide-error', '');
+    if (!guideDlg.open) guideDlg.showModal();
+    if (edit) $('#guide-name').focus(); else $('#guide-read').scrollTop = 0;
+  }
+  $('#guide-cancel').addEventListener('click', () => guideDlg.close());
+  $('#guide-edit').addEventListener('click', () => openGuide(guideFor, true));
+  $('#guide-form').addEventListener('submit', async e => {
+    e.preventDefault();
+    if ($('#guide-fields').hidden) return;
+    const g = guideFor;
+    const r = await callJson(g ? 'PUT' : 'POST', '/guides' + (g ? '/' + g.id : ''), { title: $('#guide-name').value.trim(), when: $('#guide-when').value.trim(), body: $('#guide-body').value.trim() });
+    if (!r.ok) { showErr('#guide-error', firstError(r, 'The guide could not be saved. Check the connection, then try again.')); return; }
+    if (g) guides.splice(guides.indexOf(g), 1, r.data); else guides.push(r.data);
+    guideDlg.close(); renderKb();
+    toast(g ? 'The guide was saved, and is recorded as checked by you.' : 'The guide was added.');
+  });
+  /* What the tabs, the law library and the drafting guides do when something in them is pressed. */
+  function memoryAction(btn) {
+    const a = btn.dataset.m, id = btn.dataset.id;
+    if (a === 'tab') { kbTab = id; lawFind = { q: '', place: '', hits: null, busy: false }; renderKb(); return; }
+    if (a === 'law') { showLaw(id); return; }
+    if (a === 'prov') { openProvision(id, btn.dataset.n); return; }
+    if (a === 'find-clear') { lawFind.hits = null; lawFind.q = ''; if (lawOpen) lawOpen.hits = null; renderKb(); return; }
+    if (a === 'import') {
+      btn.disabled = true; btn.textContent = 'Updating the library…';
+      callJson('POST', '/laws/import', {}).then(r => {
+        if (!r.ok) { toast(firstError(r, 'The library could not be updated. Try again, or run “php artisan laws:import” on the server.')); btn.disabled = false; btn.textContent = 'Update the library'; return; }
+        laws = r.data.laws; lawFiles = Math.max(lawFiles, laws.length);
+        toast('The law library now holds ' + plural(laws.length, 'law') + '.');
+        if (!views.kb.hidden) renderKb();
+      });
+      return;
+    }
+    const g = (guides || []).find(x => x.id === +id);
+    if (a === 'guide-add') openGuide(null, true);
+    if (a === 'guide' && g) openGuide(g, false);
+    if (a === 'guide-edit' && g) openGuide(g, true);
+    if (a === 'guide-del' && g) askConfirm('Delete “' + g.title + '”?', 'The assistant no longer has this guide when it drafts. This cannot be undone.', async () => {
+      const r = await callJson('DELETE', '/guides/' + g.id, {});
+      if (!r.ok) { toast(firstError(r, 'The guide could not be deleted. Check the connection, then try again.')); return; }
+      guides.splice(guides.indexOf(g), 1);
+      if (!views.kb.hidden) renderKb();
+    });
+  }
+  kbBody.addEventListener('submit', e => {
+    if (e.target.id !== 'law-find') return;
+    e.preventDefault();
+    lawFind.q = $('#law-q').value;
+    searchLaws(kbView.name === 'law' ? kbView.slug : null);
+  });
+  kbBody.addEventListener('input', e => { if (e.target.id === 'law-q') { lawFind.q = e.target.value; if (kbView.name === 'list') narrowLaws(); } });
+  kbBody.addEventListener('change', e => { if (e.target.id === 'law-place') { lawFind.place = e.target.value; lawFind.hits = null; renderKb(); } });
 
   /* ---------- Import case folders: tick the cases to bring into the chat ---------- */
   const pickDlg = $('#pick-dialog'), pickBody = $('#pick-body');
@@ -1720,7 +1998,7 @@
      The server keeps each case with its workflow and bundles, as this screen builds them. A change is saved a moment after it is made. */
   function reviveCase(k) {
     const c = { id: k.id, name: k.name, client: k.client || '', authority: k.authority || '', number: k.number || '', updated: new Date(k.updated),
-      files: (k.files || []).map(caseFile), flow: k.flow || null, bundles: k.bundles || [], owner: k.owner || null, people: k.people || [] };
+      files: (k.files || []).map(caseFile), flow: k.flow || null, bundles: k.bundles || [], notes: k.notes || [], owner: k.owner || null, people: k.people || [] };
     const f = c.flow;
     if (f) {
       f.started = new Date(f.started); f.added = f.added || []; f.steps = f.steps || [];
@@ -1875,8 +2153,9 @@
       '<button type="button" class="btn tall" data-c="del" data-id="' + c.id + '">Delete case</button></div></div>' +
       '<div class="tabs case-tabs" role="tablist" aria-label="Parts of this case">' +
         '<button type="button" role="tab" data-c="tab" data-id="flow" aria-selected="' + (tab === 'flow') + '">Workflow</button>' +
-        '<button type="button" role="tab" data-c="tab" data-id="bundles" aria-selected="' + (tab === 'bundles') + '">Bundles (' + bundles.length + ')</button></div>';
-    html += tab === 'bundles' ? bundlesHtml(c) : flowHtml(c);
+        '<button type="button" role="tab" data-c="tab" data-id="bundles" aria-selected="' + (tab === 'bundles') + '">Bundles (' + bundles.length + ')</button>' +
+        '<button type="button" role="tab" data-c="tab" data-id="notes" aria-selected="' + (tab === 'notes') + '">Notes (' + (c.notes || []).length + ')</button></div>';
+    html += tab === 'bundles' ? bundlesHtml(c) : tab === 'notes' ? notesHtml(c) : flowHtml(c);
     caseBody.innerHTML = html + '</div></div>';
     const b = curBundle(); if (b) refreshBundle(c, b);
   }
@@ -2227,6 +2506,9 @@
     if (a === 'del') { deleteCase(cases.find(x => x.id === id)); return; }
     const c = curCase(); if (!c) return;
     if (a === 'people') { openMembers(c); return; }
+    if (a === 'note-add') { openNote(c, null); return; }
+    if (a === 'note-edit') { openNote(c, (c.notes || []).find(x => x.id === id)); return; }
+    if (a === 'note-del') { deleteNote(c, id); return; }
     if (a === 'tab') { caseView.tab = btn.dataset.id; caseView.bundle = 0; choosing = 0; renderCases(); return; }
     if (a === 'folder') { show('kb'); kbView = { name: 'case', id: c.id }; renderKb(); window.scrollTo(0, 0); return; }
     if (a === 'chat') { newChat(); addAttachment({ type: 'folder', caseId: c.id, name: c.name, count: c.files.filter(x => x.id).length }); return; }

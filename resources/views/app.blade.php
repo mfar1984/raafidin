@@ -317,6 +317,15 @@
           </div>
         </section>
         <section class="set-sec">
+          <div class="set-head"><h3>Memory</h3><p>What the assistant keeps and works from, besides the chat in front of it.</p></div>
+          <div class="set-grid">
+            <label class="tg wide"><span><span class="t-name">Law library</span><span class="t-help">The assistant reads a provision in the firm’s law library before it says what the provision provides. Off: it answers from its own knowledge only.</span></span><input type="checkbox" class="switch" id="s-library" data-name="Law library" checked></label>
+            <label class="tg wide"><span><span class="t-name">Case notes</span><span class="t-help">The assistant notes the key points of a case and keeps them up to date, so the next chat starts from them. Off: it reads the notes and only people change them.</span></span><input type="checkbox" class="switch" id="s-casenotes" data-name="Case notes" checked></label>
+            <label class="tg wide"><span><span class="t-name">Drafting guides</span><span class="t-help">Before it drafts a document, the assistant reads the firm’s guide for that kind of document.</span></span><input type="checkbox" class="switch" id="s-guides" data-name="Drafting guides" checked></label>
+            <label class="tg wide"><span><span class="t-name">Open case files only when needed</span><span class="t-help">Off: every file of an imported case folder goes to the assistant, which is the most thorough. On: the first chat reads them all and describes each one; later chats get the descriptions and open only the files a question needs, which costs less on large folders.</span></span><input type="checkbox" class="switch" id="s-lean" data-name="Open case files only when needed"></label>
+          </div>
+        </section>
+        <section class="set-sec">
           <div class="set-head"><h3>How the assistant works</h3><p>The working rules it follows in every chat.</p></div>
           <div class="set-grid">
             <fieldset class="f wide" style="border:0;padding:0;margin:0"><legend class="lbl" style="padding:0">When someone asks for a draft</legend><div class="radios"><label><input type="radio" name="s-draft" value="auto" data-name="When someone asks for a draft" checked>Write the draft at once, unless they ask to discuss first</label><label><input type="radio" name="s-draft" value="ask" data-name="When someone asks for a draft">Always ask the key questions before drafting</label><label><input type="radio" name="s-draft" value="always" data-name="When someone asks for a draft">Always write the draft at once</label></div></fieldset>
@@ -528,6 +537,58 @@
       <div class="dialog-actions">
         <button type="button" class="btn" id="members-cancel">Cancel</button>
         <button type="submit" class="btn-solid">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="dialog" id="note-dialog" aria-labelledby="note-title">
+    <form id="note-form" autocomplete="off">
+      <h2 id="note-title">Add a case note</h2>
+      <p class="hint">The assistant reads the notes each time this case is brought into a chat.</p>
+      <label for="note-topic">Topic</label>
+      <select id="note-topic"></select>
+      <label for="note-text">Note</label>
+      <textarea id="note-text" rows="5" maxlength="1500" required></textarea>
+      <p class="form-error" id="note-error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button type="button" class="btn" id="note-cancel">Cancel</button>
+        <button type="submit" class="btn-solid">Save note</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="dialog wide" id="law-dialog" aria-labelledby="law-title">
+    <h2 id="law-title"></h2>
+    <p class="hint" id="law-meta"></p>
+    <div class="law-text" id="law-text" tabindex="0"></div>
+    <p class="hint" id="law-source"></p>
+    <div class="dialog-actions">
+      <button type="button" class="btn" id="law-prev">Previous</button>
+      <button type="button" class="btn" id="law-next">Next</button>
+      <button type="button" class="btn" id="law-whole">Open the whole law</button>
+      <button type="button" class="btn-solid" id="law-close">Close</button>
+    </div>
+  </dialog>
+
+  <dialog class="dialog wide" id="guide-dialog" aria-labelledby="guide-title">
+    <form id="guide-form" autocomplete="off">
+      <h2 id="guide-title"></h2>
+      <p class="hint" id="guide-state"></p>
+      <div id="guide-read" class="guide-read" tabindex="0"></div>
+      <div id="guide-fields">
+        <label for="guide-name">Title</label>
+        <input type="text" id="guide-name" maxlength="200" required placeholder="For example, Letter of undertaking">
+        <label for="guide-when">Use it when</label>
+        <input type="text" id="guide-when" maxlength="400" placeholder="For example, the client must give a written undertaking">
+        <label for="guide-body">Guide</label>
+        <textarea id="guide-body" rows="16" required></textarea>
+        <p class="hint">Write what to check first, the structure, the firm’s style and the mistakes to avoid. Saving records the guide as checked by you.</p>
+      </div>
+      <p class="form-error" id="guide-error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button type="button" class="btn" id="guide-cancel">Close</button>
+        <button type="button" class="btn" id="guide-edit">Edit guide</button>
+        <button type="submit" class="btn-solid" id="guide-save">Save guide</button>
       </div>
     </form>
   </dialog>

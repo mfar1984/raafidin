@@ -11,7 +11,7 @@ use Illuminate\Support\Facades\Storage;
 /**
  * A file someone attached to a question or put in a case folder. Kept in private storage, never under public/.
  */
-#[Fillable(['user_id', 'name', 'kind', 'size', 'path', 'sent_path', 'sent_mime', 'sent_size', 'pages', 'legal_case_id'])]
+#[Fillable(['user_id', 'name', 'kind', 'size', 'path', 'sent_path', 'sent_mime', 'sent_size', 'pages', 'legal_case_id', 'digest'])]
 class ChatFile extends Model
 {
     public function user(): BelongsTo

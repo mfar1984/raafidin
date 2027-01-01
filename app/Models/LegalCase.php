@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\CaseNotes;
 use App\Support\Workflow;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
@@ -13,12 +14,12 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * A case of the firm: who it is for, the workflow it follows, its bundles, and a folder of documents.
  * (PHP keeps the word "case" for itself, so the class is named LegalCase.)
  */
-#[Fillable(['user_id', 'name', 'client', 'authority', 'number', 'flow', 'bundles'])]
+#[Fillable(['user_id', 'name', 'client', 'authority', 'number', 'flow', 'bundles', 'notes'])]
 class LegalCase extends Model
 {
     protected function casts(): array
     {
-        return ['flow' => 'array', 'bundles' => 'array'];
+        return ['flow' => 'array', 'bundles' => 'array', 'notes' => 'array'];
     }
 
     /**
@@ -123,6 +124,12 @@ class LegalCase extends Model
             $lines[] = 'Files in the case folder, by name: '.implode('; ', $names);
         }
 
+        // What the firm and the assistant noted about the case in earlier chats.
+        $notes = CaseNotes::listing($this->notes);
+        if ($notes) {
+            $lines[] = "Case notes, kept from earlier chats and by the lawyers. Each line is [note id] topic (who wrote it, date): the note\n".implode("\n", $notes);
+        }
+
         return implode("\n", $lines);
     }
 
@@ -140,6 +147,7 @@ class LegalCase extends Model
             'updated' => $this->updated_at?->toIso8601String(),
             'flow' => $this->flow,
             'bundles' => $this->bundles ?? [],
+            'notes' => array_values($this->notes ?? []),
             'files' => $this->files->map->summary()->all(),
             'owner' => $this->user_id,
             'people' => $this->people->pluck('id')->all(),

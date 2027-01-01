@@ -10,6 +10,7 @@ use App\Assistant\ClaudeAssistant;
 use App\Assistant\FakeAssistant;
 use App\Assistant\Reply;
 use App\Assistant\SystemPrompt;
+use App\Assistant\ToolBox;
 use App\Assistant\Tools;
 use App\Assistant\WorkflowTools;
 use App\Models\ActivityLog;
@@ -337,12 +338,12 @@ class WorkflowToolsTest extends TestCase
         $this->assertStringContainsString('Case id: '.$case->id, $told);
         $this->assertStringContainsString('[13] Respon > Terima Writ. Open.', $told);
         $this->assertStringContainsString('Files in the case folder, by name: Notice of demand.txt; Writ.txt', $told);
-        $this->assertInstanceOf(WorkflowTools::class, $this->seen['tools']);
-        $this->assertSame(['add_workflow_step', 'update_workflow_step', 'delete_workflow_step'], array_column($this->seen['tools']->definitions(), 'name'));
+        $this->assertInstanceOf(ToolBox::class, $this->seen['tools']);
+        $this->assertSame(['add_workflow_step', 'update_workflow_step', 'delete_workflow_step'], array_slice(array_column($this->seen['tools']->definitions(), 'name'), 0, 3));
 
         // A chat about no case has no workflow to change.
         $this->postJson('/chats/ask', ['text' => 'What is the limitation period for contract?'])->assertOk()->streamedContent();
-        $this->assertNull($this->seen['tools']);
+        $this->assertNotContains('add_workflow_step', array_column($this->seen['tools']?->definitions() ?? [], 'name'));
 
         $prompt = SystemPrompt::text();
         $this->assertStringContainsString('# The workflow of a case', $prompt);
@@ -389,7 +390,7 @@ class WorkflowToolsTest extends TestCase
         $this->assertSame($flow, $sent[0]['flow']);
 
         $done = collect($events)->firstWhere('event', 'done')['data'];
-        $this->assertSame([['case' => $case->id, 'name' => 'Sale of the house', 'lines' => $lines, 'undone' => false]], $done['changes']);
+        $this->assertSame([['case' => $case->id, 'kind' => 'workflow', 'name' => 'Sale of the house', 'lines' => $lines, 'undone' => false]], $done['changes']);
 
         // Kept with the answer, so the chat shows it again later. The copy for undoing never goes to the browser.
         $answer = ChatMessage::where('role', 'assistant')->firstOrFail();
@@ -637,23 +638,23 @@ class WorkflowToolsTest extends TestCase
         $tools = new WorkflowTools([$case->id => $case], $user);
         $requests = [];
         $rounds = [];
-        for ($i = 1; $i <= 12; $i++) {
+        for ($i = 1; $i <= 24; $i++) {
             $rounds[] = $this->streamed([['id' => 'toolu_'.$i, 'name' => 'add_workflow_step', 'input' => ['case_id' => $case->id, 'name' => 'Step '.$i]]], 'tool_use', 100, 10);
         }
-        $rounds[] = $this->streamed([['text' => 'I added eleven steps and stopped there.']], 'end_turn', 100, 10);
+        $rounds[] = $this->streamed([['text' => 'I added twenty-three steps and stopped there.']], 'end_turn', 100, 10);
         $claude = $this->scripted($rounds, $requests);
 
         $reply = $claude->answer('System.', [['role' => 'user', 'content' => 'Add many steps.']], fn () => null, null, $tools);
 
-        $this->assertSame('I added eleven steps and stopped there.', $reply->text);
-        $this->assertCount(13, $requests);
-        $this->assertSame([false, true], [$requests[11]['closing'], $requests[12]['closing']]);
-        // The twelfth call was not carried out, and Claude was told so.
-        $this->assertCount(11, $tools->changes()[0]['lines']);
-        $last = end($requests[12]['sent'])['content'][0];
+        $this->assertSame('I added twenty-three steps and stopped there.', $reply->text);
+        $this->assertCount(25, $requests);
+        $this->assertSame([false, true], [$requests[23]['closing'], $requests[24]['closing']]);
+        // The twenty-fourth call was not carried out, and Claude was told so.
+        $this->assertCount(23, $tools->changes()[0]['lines']);
+        $last = end($requests[24]['sent'])['content'][0];
         $this->assertTrue($last['isError']);
-        $this->assertStringContainsString('No more changes can be made in this answer', $last['content']);
-        $this->assertSame(['type' => 'none'], ClaudeAssistant::request('System.', $requests[12]['sent'], false, $requests[12]['tools'], true)['toolChoice']);
+        $this->assertStringContainsString('No more tools can be used in this answer', $last['content']);
+        $this->assertSame(['type' => 'none'], ClaudeAssistant::request('System.', $requests[24]['sent'], false, $requests[24]['tools'], true)['toolChoice']);
     }
 
     public function test_a_chat_is_measured_by_what_claude_held_not_by_what_several_requests_added_up_to(): void

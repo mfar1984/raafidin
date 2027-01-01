@@ -120,7 +120,7 @@ class WorkflowTools implements Tools
         $list = [];
 
         foreach ($this->changed as $id => $change) {
-            $list[] = ['case' => $id] + $change + ['undone' => false];
+            $list[] = ['case' => $id, 'kind' => 'workflow'] + $change + ['undone' => false];
         }
 
         return $list;

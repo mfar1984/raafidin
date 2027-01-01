@@ -5,14 +5,22 @@ namespace App\Http\Controllers;
 use App\Assistant\Assistant;
 use App\Assistant\AssistantError;
 use App\Assistant\Cost;
+use App\Assistant\FileTools;
+use App\Assistant\GuideTools;
+use App\Assistant\LawTools;
+use App\Assistant\NoteTools;
 use App\Assistant\SystemPrompt;
+use App\Assistant\ToolBox;
 use App\Assistant\WorkflowTools;
 use App\Models\ActivityLog;
 use App\Models\Chat;
 use App\Models\ChatFile;
 use App\Models\ChatMessage;
+use App\Models\Guide;
 use App\Models\LegalCase;
+use App\Support\CaseNotes;
 use App\Support\Firm;
+use App\Support\LawLibrary;
 use App\Support\Spend;
 use App\Support\Workflow;
 use Illuminate\Http\JsonResponse;
@@ -155,7 +163,9 @@ class ChatController extends Controller
         $fresh = ! $chat || $chat->isLong($limit);
         $held = $fresh ? collect() : $chat->partFiles();
 
-        // Case folders bring every file in them that this part of the chat does not hold yet.
+        // Case folders bring every file in them that this part of the chat does not hold yet. Where the firm has
+        // the assistant open case files as needed, a file that already has a description stays closed instead.
+        $lean = (bool) Firm::get('ai.lean');
         $folderOf = [];
         $cases = [];
         foreach ($data['case_ids'] ?? [] as $caseId) {
@@ -168,7 +178,7 @@ class ChatController extends Controller
             $cases[$case->id] = $case;
 
             foreach ($case->files()->reorder('id')->get() as $file) {
-                if (! $files->contains('id', $file->id) && ! $held->contains('id', $file->id)) {
+                if (! $files->contains('id', $file->id) && ! $held->contains('id', $file->id) && ! ($lean && trim((string) $file->digest) !== '')) {
                     $files->push($file);
                     $folderOf[$file->id] = $case->name;
                 }
@@ -208,14 +218,15 @@ class ChatController extends Controller
         // for example after a step of its workflow was added or marked done.
         $told = implode("\n\n", array_column($history, 'context'));
         $briefs = array_map(fn (LegalCase $case) => $case->brief(), array_values($cases));
-        $context = implode("\n\n", array_filter($briefs, fn (string $brief) => ! str_contains($told, $brief))) ?: null;
-
-        // While it answers, the assistant may change the workflow of these cases when it is asked to.
-        $tools = new WorkflowTools($cases, $user);
+        // With files opened as needed, each folder's closed documents are listed with their descriptions.
+        foreach ($lean ? array_values($cases) : [] as $case) {
+            $briefs[] = self::folderNote($case, $files, $held);
+        }
+        $context = implode("\n\n", array_filter($briefs, fn (?string $brief) => $brief !== null && ! str_contains($told, $brief))) ?: null;
 
         $history[] = ['role' => 'user', 'content' => $text, 'files' => $files->all()] + ($context === null ? [] : ['context' => $context]);
 
-        $question = $chat->messages()->create(['role' => 'user', 'content' => $text, 'context' => $context]);
+        $question = $chat->messages()->create(['role' => 'user', 'content' => $text, 'context' => $context, 'case_ids' => array_keys($cases) ?: null]);
         $question->files()->attach($files->values()->mapWithKeys(fn (ChatFile $f, int $i) => [$f->id => ['position' => $i, 'folder' => $folderOf[$f->id] ?? null]])->all());
         $question->load('files');
         $chat->update(['asked_at' => now()]);
@@ -226,6 +237,26 @@ class ChatController extends Controller
         if ($archived) {
             ActivityLog::record('Chat', 'Archived the earlier part of a chat', $chat->title, $user);
         }
+
+        // What the assistant may do while it answers: change the workflow and the notes of these cases, open their
+        // files, look up the law library, and read the firm's drafting guides.
+        $sets = [];
+        if ($cases) {
+            $sets['workflow'] = new WorkflowTools($cases, $user);
+            if (Firm::get('ai.casenotes')) {
+                $sets['notes'] = new NoteTools($cases, $user);
+            }
+            if ($lean) {
+                $sets['files'] = new FileTools($cases, $chat, $question);
+            }
+        }
+        if (Firm::get('ai.library') && LawLibrary::any()) {
+            $sets['library'] = new LawTools;
+        }
+        if (Firm::get('ai.guides') && Guide::query()->exists()) {
+            $sets['guides'] = new GuideTools;
+        }
+        $tools = new ToolBox($sets);
 
         return response()->stream(function () use ($assistant, $chat, $question, $history, $archived, $user, $tools) {
             // The answer is saved even if the browser is closed while it is being written.
@@ -260,8 +291,9 @@ class ChatController extends Controller
                 $beat = microtime(true);
             };
 
-            // Each change to a workflow goes to the screen as it is made, then the case as it now stands.
-            $tools->listen(fn (array $event) => $send('workflow', $event));
+            // What the assistant does with its tools goes to the screen as it happens: each change to a workflow or to
+            // the notes, then the case as it now stands; each search and reading in the law library; each file opened.
+            $tools->listen(fn (string $channel, array $event) => $send($channel, $event));
 
             try {
                 $reply = $assistant->answer(SystemPrompt::text(), $history, fn (string $piece) => $send('text', ['text' => $piece]), $progress, $tools->any() ? $tools : null);
@@ -279,12 +311,16 @@ class ChatController extends Controller
                     'context_tokens' => $reply->contextTokens,
                     'error' => $reply->failure(),
                     'workflow_changes' => $tools->changes() ?: null,
+                    'library' => $tools->reads() ?: null,
                 ]);
                 Spend::record($user, $reply);
             } catch (AssistantError $e) {
                 // What was changed before the answer failed stays changed, so it is kept with the answer all the same.
-                $answer = $chat->messages()->create(['role' => 'assistant', 'content' => $e->partial, 'error' => $e->getMessage(), 'workflow_changes' => $tools->changes() ?: null]);
+                $answer = $chat->messages()->create(['role' => 'assistant', 'content' => $e->partial, 'error' => $e->getMessage(), 'workflow_changes' => $tools->changes() ?: null, 'library' => $tools->reads() ?: null]);
             }
+
+            // A file the assistant opened is now one of the question's files.
+            $question->load('files');
 
             $send('done', $this->turn($question, $answer) + ['long' => $chat->isLong(Firm::archiveAfter())]);
         }, 200, [
@@ -295,8 +331,40 @@ class ChatController extends Controller
     }
 
     /**
-     * Undoes what an answer changed in the workflows of cases: each goes back to how it was before the answer.
-     * A workflow that someone has changed since is left alone, so that their change is not lost.
+     * The documents of a case folder that are not open in the chat, as the assistant is told of them when the
+     * firm has it open case files as needed, and the ones that came in full and still need a description.
+     *
+     * @param  \Illuminate\Support\Collection<int, ChatFile>  $sent  The files going with this question.
+     * @param  \Illuminate\Support\Collection<int, ChatFile>  $held  The files this part of the chat already holds.
+     */
+    private static function folderNote(LegalCase $case, $sent, $held): ?string
+    {
+        $closed = [];
+        $bare = [];
+
+        foreach ($case->files()->reorder('id')->get() as $file) {
+            $open = $sent->contains('id', $file->id) || $held->contains('id', $file->id);
+            $digest = trim((string) $file->digest);
+
+            if (! $open) {
+                $closed[] = '[file '.$file->id.'] '.$file->name.' ('.$file->kind.($file->pages ? ', '.$file->pages.' '.($file->pages === 1 ? 'page' : 'pages') : '').'): '.($digest !== '' ? $digest : 'No description yet.');
+            } elseif ($digest === '') {
+                $bare[] = '[file '.$file->id.'] '.$file->name;
+            }
+        }
+
+        if (! $closed && ! $bare) {
+            return null;
+        }
+
+        return 'Case folder "'.$case->name.'" (case id '.$case->id.').'
+            .($closed ? "\nDocuments of this folder that are not open in this chat, each with its description. Open one with open_case_file when the answer needs it:\n".implode("\n", $closed) : '')
+            .($bare ? "\nDocuments of this folder that are open and have no description yet, for describe_case_files: ".implode('; ', $bare) : '');
+    }
+
+    /**
+     * Undoes what an answer changed in cases, in their workflow or their notes: each goes back to how it was
+     * before the answer. What someone has changed since is left alone, so that their change is not lost.
      */
     public function undoWorkflow(Request $request, Chat $chat, ChatMessage $question): JsonResponse
     {
@@ -306,38 +374,47 @@ class ChatController extends Controller
         $answer = $chat->messages()->where('id', '>', $question->id)->first();
         abort_unless($answer && $answer->role === 'assistant' && $answer->workflow_changes, 404);
 
-        // With a case named, only that case's changes are undone.
-        $only = $request->validate(['case' => ['nullable', 'integer']])['case'] ?? null;
+        // With a case named, only that case's changes are undone; with a kind, only its workflow or only its notes.
+        $asked = $request->validate(['case' => ['nullable', 'integer'], 'kind' => ['nullable', 'in:workflow,notes']]);
+        $only = $asked['case'] ?? null;
+        $kind = $asked['kind'] ?? null;
         $user = $request->user();
         $changes = $answer->workflow_changes;
         $restored = [];
         $kept = [];
 
         foreach ($changes as $n => $change) {
-            if (! empty($change['undone']) || ($only !== null && $change['case'] !== (int) $only)) {
+            $notes = ($change['kind'] ?? 'workflow') === 'notes';
+
+            if (! empty($change['undone']) || ($only !== null && $change['case'] !== (int) $only) || ($kind !== null && $notes !== ($kind === 'notes'))) {
                 continue;
             }
 
             $case = LegalCase::find($change['case']);
 
-            if (! $case || ! $case->openTo($user) || Workflow::mark($case->flow) !== $change['after']) {
+            if (! $case || ! $case->openTo($user) || ($notes ? CaseNotes::mark($case->notes) : Workflow::mark($case->flow)) !== $change['after']) {
                 $kept[] = $change['name'];
+                $keptNotes = $notes;
 
                 continue;
             }
 
-            $case->flow = $change['before'];
+            if ($notes) {
+                $case->notes = $change['before'];
+            } else {
+                $case->flow = $change['before'];
+            }
             $case->updated_at = now();
             $case->save();
             $changes[$n]['undone'] = true;
             $restored[] = $case->id;
-            ActivityLog::record('Case', 'Undid the assistant’s workflow changes', $case->name, $user);
+            ActivityLog::record('Case', $notes ? 'Undid the assistant’s case notes' : 'Undid the assistant’s workflow changes', $case->name, $user);
         }
 
         if (! $restored) {
-            throw ValidationException::withMessages(['changes' => $kept
+            throw ValidationException::withMessages(['changes' => ! $kept ? 'These changes were already undone.' : (empty($keptNotes)
                 ? 'The workflow of “'.implode('”, “', $kept).'” has been changed since this answer, so the answer’s changes cannot be undone in one go. Change the steps on the Case screen instead.'
-                : 'These changes were already undone.']);
+                : 'The notes of “'.implode('”, “', $kept).'” have been changed since this answer, so the answer’s notes cannot be undone in one go. Change the notes on the Case screen instead.')]);
         }
 
         $answer->update(['workflow_changes' => $changes]);
@@ -370,8 +447,10 @@ class ChatController extends Controller
             'answer' => $answer?->content ?? '',
             'error' => $answer ? $answer->error : 'This question was not answered. Ask it again.',
             'cut' => in_array($answer?->stop_reason, ['max_tokens', 'model_context_window_exceeded'], true),
-            // What the answer changed in the workflows of cases, if anything.
+            // What the answer changed in cases, in their workflow or their notes, if anything.
             'changes' => $answer?->workflowChanges(),
+            // The provisions the answer read in the law library.
+            'library' => $answer?->library,
             'usage' => $answer?->input_tokens === null ? null : [
                 'input' => (int) $answer->input_tokens,
                 'cached' => (int) $answer->cache_read_tokens,

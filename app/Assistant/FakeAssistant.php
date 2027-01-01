@@ -60,6 +60,7 @@ TEXT;
         $told = array_filter(array_column($messages, 'context'));
 
         $text = $this->workflow($messages, $tools)
+            .$this->memory($messages, $tools)
             .($names ? 'Files that reached the assistant in this chat: '.implode(', ', $names).".\n\n" : '')
             .($told ? "Case details that reached the assistant:\n\n".implode("\n\n", array_map(fn (string $c) => '- '.str_replace("\n", "\n- ", $c), $told))."\n\n" : '')
             .self::SAMPLE;
@@ -76,6 +77,44 @@ TEXT;
     }
 
     /**
+     * So that the assistant's memories can be tried without a key. A question with the word "note" in it saves one
+     * sample note in the case; one that names a section, an Act or an Ordinance is looked up in the law library and
+     * the first provision found is read; one that asks for a draft reads the first of the firm's drafting guides.
+     *
+     * @param  list<array<string, mixed>>  $messages
+     */
+    private function memory(array $messages, ?Tools $tools): string
+    {
+        $asked = (string) (($messages[array_key_last($messages)] ?? [])['content'] ?? '');
+        $told = implode("\n", array_filter(array_column($messages, 'context')));
+        $has = $tools ? array_column($tools->definitions(), 'name') : [];
+        $said = [];
+
+        if (in_array('save_case_note', $has, true) && preg_match('/\bnot[ea]s?\b/i', $asked) && preg_match_all('/^Case id: (\d+)$/m', $told, $found)) {
+            $said[] = '- '.$tools->run('save_case_note', ['case_id' => (int) end($found[1]), 'topic' => 'facts', 'text' => 'Sample note from the sample assistant, to show where a case note appears. Asked: '.mb_substr($asked, 0, 80)])['text'];
+        }
+
+        if (in_array('search_law', $has, true) && preg_match('/\b(law library|section|seksyen|article|perkara|act|akta|ordinance|ordinan|enactment|enakmen)\b/i', $asked)) {
+            $found = $tools->run('search_law', ['query' => $asked])['text'];
+            $said[] = '- Law library search: '.mb_substr(preg_replace('/\s+/', ' ', $found), 0, 260);
+
+            if (preg_match('/law "([^"]+)", provision "([^"]+)"/', $found, $m)) {
+                $said[] = '- Law library reading: '.mb_substr(preg_replace('/\s+/', ' ', $tools->run('read_law', ['law' => $m[1], 'provisions' => [$m[2]]])['text']), 0, 420);
+            }
+        }
+
+        if (in_array('read_drafting_guide', $has, true) && preg_match('/\b(draft|deraf|drafkan)\b/i', $asked)) {
+            $said[] = '- Drafting guide: '.mb_substr(preg_replace('/\s+/', ' ', $tools->run('read_drafting_guide', ['guide' => 'nod'])['text']), 0, 200);
+        }
+
+        if ($said) {
+            $tools->settled();
+        }
+
+        return $said ? "The sample assistant used its memories to show how they work:\n\n".implode("\n", $said)."\n\n" : '';
+    }
+
+    /**
      * So that changing a workflow can be tried without a key: when the question has the word "workflow" in it,
      * the sample assistant adds one sample step to the case, links the first file of the folder to it, and marks
      * the first open step done. It says what each tool call answered.
@@ -87,7 +126,8 @@ TEXT;
         $last = $messages[array_key_last($messages)] ?? [];
         $told = implode("\n", array_filter(array_column($messages, 'context')));
 
-        if (! $tools || ! preg_match('/workflow/i', (string) ($last['content'] ?? '')) || ! preg_match_all('/^Case id: (\d+)$/m', $told, $found)) {
+        if (! $tools || ! in_array('add_workflow_step', array_column($tools->definitions(), 'name'), true)
+            || ! preg_match('/workflow/i', (string) ($last['content'] ?? '')) || ! preg_match_all('/^Case id: (\d+)$/m', $told, $found)) {
             return '';
         }
 

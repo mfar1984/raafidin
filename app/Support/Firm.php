@@ -46,6 +46,10 @@ class Firm
                 'rules' => "Address clients as tuan or puan.\nMark every draft as a draft until a lawyer has checked it.",
                 'note' => 'General information on Malaysian law, not legal advice. Check each source before you rely on it.',
                 'archive' => $archive,
+                // The memories the assistant works from: the law library, the notes of each case, the firm's drafting guides.
+                'library' => true, 'casenotes' => true, 'guides' => true,
+                // Off: a case folder's files all go to the assistant. On: it gets their descriptions and opens the ones a question needs.
+                'lean' => false,
             ],
         ];
     }
@@ -81,6 +85,7 @@ class Firm
                 'kbfirst' => ['required', 'boolean'], 'draft' => $one('auto', 'ask', 'always'),
                 'anslang' => $one('same', 'en', 'ms'), 'courtlang' => $one('both', 'ms', 'en'),
                 'rules' => $text(4000), 'note' => $text(300), 'archive' => ['required', 'numeric', 'min:1', 'max:900'],
+                'library' => ['sometimes', 'boolean'], 'casenotes' => ['sometimes', 'boolean'], 'guides' => ['sometimes', 'boolean'], 'lean' => ['sometimes', 'boolean'],
             ],
         };
     }
@@ -176,7 +181,8 @@ class Firm
      */
     public static function save(string $group, array $values): void
     {
-        FirmSetting::updateOrCreate(['key' => $group], ['value' => array_intersect_key($values, self::defaults()[$group])]);
+        // A field that was not sent keeps the value it had.
+        FirmSetting::updateOrCreate(['key' => $group], ['value' => array_intersect_key(array_merge(self::group($group), $values), self::defaults()[$group])]);
         app()->forgetInstance('firm.settings');
     }
 }

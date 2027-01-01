@@ -5,6 +5,8 @@ use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\CaseController;
 use App\Http\Controllers\ChatController;
 use App\Http\Controllers\ChatFileController;
+use App\Http\Controllers\GuideController;
+use App\Http\Controllers\LawController;
 use App\Http\Controllers\PeopleController;
 use App\Http\Controllers\SettingsController;
 use App\Support\Firm;
@@ -46,7 +48,19 @@ Route::middleware(['auth', 'role:active'])->group(function () {
         Route::put('/cases/{case}/people', [CaseController::class, 'people'])->whereNumber('case');
         Route::post('/cases/{case}/files', [CaseController::class, 'storeFile'])->whereNumber('case');
         Route::delete('/cases/{case}/files/{file}', [CaseController::class, 'destroyFile'])->whereNumber(['case', 'file']);
+        Route::post('/cases/{case}/notes', [CaseController::class, 'saveNote'])->whereNumber('case');
+        Route::put('/cases/{case}/notes/{note}', [CaseController::class, 'saveNote'])->whereNumber(['case', 'note']);
+        Route::delete('/cases/{case}/notes/{note}', [CaseController::class, 'destroyNote'])->whereNumber(['case', 'note']);
     });
+
+    // The law library: every law in it, a search of its text, and the text of one law or provision.
+    Route::get('/laws', [LawController::class, 'index']);
+    Route::get('/laws/search', [LawController::class, 'search']);
+    Route::get('/laws/{law:slug}', [LawController::class, 'show']);
+    Route::get('/laws/{law:slug}/provision', [LawController::class, 'provision']);
+
+    // The firm's drafting guides: everyone reads them, the people who look after the settings change them.
+    Route::get('/guides', [GuideController::class, 'index']);
 
     // A person's own sign-in.
     Route::post('/account/password', [AccountController::class, 'password']);
@@ -66,6 +80,10 @@ Route::middleware(['auth', 'role:active'])->group(function () {
         Route::get('/settings/log', [SettingsController::class, 'log']);
         Route::get('/settings/log/download', [SettingsController::class, 'logDownload']);
         Route::post('/settings/backup', [SettingsController::class, 'backup']);
+        Route::post('/laws/import', [LawController::class, 'import']);
+        Route::post('/guides', [GuideController::class, 'store']);
+        Route::put('/guides/{guide}', [GuideController::class, 'update'])->whereNumber('guide');
+        Route::delete('/guides/{guide}', [GuideController::class, 'destroy'])->whereNumber('guide');
     });
 
     Route::middleware('role:admin')->group(function () {

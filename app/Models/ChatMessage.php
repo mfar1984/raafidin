@@ -7,19 +7,19 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 
-#[Fillable(['chat_id', 'role', 'content', 'part', 'archived_at', 'stop_reason', 'model', 'input_tokens', 'output_tokens', 'cache_read_tokens', 'cache_write_tokens', 'cost_usd', 'context', 'error', 'workflow_changes', 'context_tokens'])]
+#[Fillable(['chat_id', 'role', 'content', 'part', 'archived_at', 'stop_reason', 'model', 'input_tokens', 'output_tokens', 'cache_read_tokens', 'cache_write_tokens', 'cost_usd', 'context', 'error', 'workflow_changes', 'context_tokens', 'library', 'case_ids'])]
 class ChatMessage extends Model
 {
     protected function casts(): array
     {
-        return ['archived_at' => 'datetime', 'workflow_changes' => 'array'];
+        return ['archived_at' => 'datetime', 'workflow_changes' => 'array', 'library' => 'array', 'case_ids' => 'array'];
     }
 
     /**
-     * What this answer changed in the workflows of cases, as the chat screen shows it:
-     * without the copy of each workflow that is kept for undoing.
+     * What this answer changed in cases (kind "workflow" or "notes"), as the chat screen shows it:
+     * without the copy of how things were before, which is kept for undoing.
      *
-     * @return list<array{case: int, name: string, lines: list<string>, undone: bool}>|null
+     * @return list<array{case: int, kind: string, name: string, lines: list<string>, undone: bool}>|null
      */
     public function workflowChanges(): ?array
     {
@@ -27,7 +27,7 @@ class ChatMessage extends Model
         $changes = $this->workflow_changes;
 
         return $changes
-            ? array_map(fn (array $c) => ['case' => $c['case'], 'name' => $c['name'], 'lines' => $c['lines'], 'undone' => ! empty($c['undone'])], $changes)
+            ? array_map(fn (array $c) => ['case' => $c['case'], 'kind' => $c['kind'] ?? 'workflow', 'name' => $c['name'], 'lines' => $c['lines'], 'undone' => ! empty($c['undone'])], $changes)
             : null;
     }
 

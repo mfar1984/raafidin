@@ -789,6 +789,9 @@
     'Delete', 'Padam',
 
     /* Memories: case notes, the law library, the drafting guides */
+    'Number', 'Nombor',
+    'Previous', 'Sebelumnya',
+    'Next', 'Seterusnya',
     'Memory', 'Memori',
     'What the assistant keeps and works from, besides the chat in front of it.', 'Apa yang pembantu simpan dan gunakan, selain chat di hadapannya.',
     'Law library', 'Pustaka undang-undang',

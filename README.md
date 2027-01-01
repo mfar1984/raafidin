@@ -38,7 +38,7 @@ Limits to know about:
 - What the assistant puts in a workflow (steps, time limits, which document belongs where, what is marked done) is its reading of the documents and of Malaysian procedure. It is not checked against a legal database, so a lawyer must read the list of changes under the answer. It cannot record a judgment (that step is marked on the Case screen), and it changes only the cases whose folders are in the chat.
 - "Undo" under an answer works until someone changes that workflow again. After that the steps are corrected on the Case screen. A change made on the Case screen while the assistant is still writing can be lost, or can undo the assistant's change: wait for the answer to finish.
 - An answer that changes a workflow is written in several requests to Claude (one more for each round of changes), so it costs more than a plain answer. The line under the answer and the monthly total count all of them.
-- The law library is a copy for reference, not the Gazette text. Each law is current to the date shown beside it and amendments made after that are not in it: some texts are old reprints, and the Rules of Court 2012 are as first gazetted, without any later amendment. The texts were cut into sections by a program, so a heading, a table or a form can be laid out differently from the printed page. The library holds the English text only. A search looks for the words of the question in the text; it does not understand meaning, so it works best with the words the law itself uses.
+- The law library is a copy for reference, not the Gazette text. Each law is current to the date shown beside it and amendments made after that are not in it: some texts are old reprints, and the Rules of Court 2012 are as first gazetted, without any later amendment. The texts were cut into sections by a program, so a heading, a table or a form can be laid out differently from the printed page, a few sections have no heading, and a section that was deleted or repealed is sometimes not listed at all. Sabah's copies give the month their text is current to, not the day. The library holds the English text only. A search looks for the words of the question in the text; it does not understand meaning, so it works best with the words the law itself uses.
 - The drafting guides that come with the app were written as a starting draft and no lawyer has checked them. Until someone at the firm saves a guide, the assistant is told it is unchecked and says so in its answer.
 - Case notes are the assistant's reading of the documents and of what was said in a chat. Read them on the Notes tab and correct what is wrong: later chats take them as the firm's record.
 - An answer that looks up the law, saves notes or opens files is written in several requests to Claude, like one that changes a workflow, so it costs more than a plain answer.
@@ -142,6 +142,12 @@ php artisan laws:import
 ```
 
 Run it once after installing, and again after an update that brings new or corrected law files; it reads only the files that changed. It needs PHP's zlib extension, which almost every host has. The people who look after the settings can also do this from My knowledge base, Law library, when new files are waiting. To add a law of your own, put a file in the same form into that folder and run the command.
+
+What is in it, as fetched on 1 January 2027:
+
+- 80 Federal laws: 78 Acts, the Federal Constitution and the Rules of Court 2012. The Acts are a selection of those used most in practice, not every Act of Parliament.
+- 105 Sarawak Ordinances: every Ordinance that Sarawak LawNet listed with a text. Five are listed there without one and are not in the library: the Dewan Undangan Negeri (Composition of Membership) Ordinance 2014, the Fisheries (Adoption) Ordinance 1994, the Housing Developers (Control and Licensing) Ordinance 1993, the Sarawak Gas Supply Services (Operating Company) Ordinance 1995 and the Sarawak Information Technology and Resources Council Ordinance 1999.
+- 183 Sabah laws: the Constitution of the State of Sabah and every Ordinance and Enactment that the State Attorney-General's Chambers listed with a text, including the Sabah laws declared to be federal laws.
 
 Where the texts come from, each fetched from the official publisher's website:
 

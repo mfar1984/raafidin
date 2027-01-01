@@ -195,7 +195,7 @@ class FirmTest extends TestCase
         $this->assertDatabaseHas('activity_logs', ['action' => 'Changed a person', 'detail' => 'Sample Clerk: name, role to Staff']);
 
         // Admins see everyone with the details; other people see only names, for adding them to a case.
-        $this->getJson('/people')->assertJsonCount(2)->assertJsonPath('1.email', 'lawyer@firm.test');
+        $this->getJson('/people')->assertJsonCount(2)->assertJsonFragment(['email' => 'lawyer@firm.test']);
         $this->actingAs(User::findOrFail($id))->getJson('/people')->assertJsonCount(2)->assertJsonMissingPath('0.email');
     }
 

@@ -359,6 +359,7 @@
     if (live) return a;
     (t.changes || []).forEach(ch => block(null, true).append(changesEl(t, ch)));
     if ((t.library || []).length) block(null, true).append(libraryEl(t.library));
+    if (t.bank && ((t.bank.read || []).length || (t.bank.added || []).length)) block(null, true).append(bankEl(t.bank));
     if (t.usage) turn.append(el('p', 'usage', esc(usageText(t.usage))));
     if (t.cut) turn.append(el('p', 'turn-note', 'The answer reached the length limit and stops here. Ask for the rest in a new question.'));
     if (t.error) { const p = el('p', 'turn-note is-error'); p.setAttribute('role', 'alert'); p.textContent = t.error; turn.append(p); }
@@ -453,7 +454,7 @@
     });
     return used;
   }
-  const turnOf = t => ({ id: t.id, text: t.text, used: usedOf(t.files), answer: t.answer || '', error: t.error || null, cut: !!t.cut, usage: t.usage || null, changes: t.changes || null, library: t.library || null });
+  const turnOf = t => ({ id: t.id, text: t.text, used: usedOf(t.files), answer: t.answer || '', error: t.error || null, cut: !!t.cut, usage: t.usage || null, changes: t.changes || null, bank: t.bank || null, library: t.library || null });
   /* The tokens an answer used and what they cost, in a sentence. The cost is worked out on the server from the list price. */
   const count = n => Number(n).toLocaleString('en-MY');
   const money = v => v < 0.1 ? v.toFixed(4) : v.toFixed(2);
@@ -558,7 +559,7 @@
                these are shown only while it has stopped writing to change a workflow. */
             if (!data.title || (t.answer && !status.isConnected)) return;
             note(data.title);
-          } else if (event === 'workflow' || event === 'notes' || event === 'library' || event === 'files' || event === 'guides') {
+          } else if (event === 'workflow' || event === 'notes' || event === 'library' || event === 'files' || event === 'guides' || event === 'bank') {
             /* The assistant used one of its tools: it changed a case's workflow or notes (the case as it now stands,
                or one line saying what was changed), looked something up in the law library, opened a file, or read a guide. */
             if (data.cases) { takeCases(data.cases); return; }
@@ -576,6 +577,8 @@
             t.usage = data.usage || null;
             t.changes = data.changes || null;
             t.library = data.library || null;
+            t.bank = data.bank || null;
+            if (t.bank && (t.bank.added || []).length) { bank = null; bankState = 'idle'; }
             finished = true;
           }
         });
@@ -839,9 +842,10 @@
     const withFiles = chats.filter(k => k.id && fileCount(k));
     kbView = { name: 'list' };
     const head = '<h1 class="view-title">My knowledge base</h1>' +
-      '<p class="lede">What the assistant works from: the documents of each case, the text of the law, and the firm’s own way of drafting.</p>' + kbTabs();
+      '<p class="lede">What the assistant works from: the documents of each case, the text of the law, the firm’s own way of drafting, and the court decisions it relies on.</p>' + kbTabs();
     if (kbTab === 'laws') { kbBody.innerHTML = head + lawsHtml(); loadLaws(); narrowLaws(); return; }
     if (kbTab === 'guides') { kbBody.innerHTML = head + guidesHtml(); loadGuides(); return; }
+    if (kbTab === 'bank') { kbBody.innerHTML = head + bankHtml(); loadBank(); narrowBank(); return; }
     kbBody.innerHTML = head +
       '<p class="kb-hint">Every case registered under Case has a folder here for its documents. In a chat, import the folder and the assistant reads it directly, with no second upload.</p>' +
       '<div class="kb-actions"><button type="button" class="btn-solid" data-act="upload"' + (casesState === 'ready' ? '' : ' disabled') + '>Upload files</button></div>' +
@@ -1202,7 +1206,7 @@
   const asAtText = l => l.asAtText || (l.asAt ? dayText(l.asAt) : 'No date given');
   function kbTabs() {
     return '<div class="tabs kb-tabs" role="tablist" aria-label="Parts of the knowledge base">' +
-      [['folders', 'Case folders'], ['laws', 'Law library'], ['guides', 'Drafting guides']].map(t =>
+      [['folders', 'Case folders'], ['laws', 'Law library'], ['guides', 'Drafting guides'], ['bank', 'Case law']].map(t =>
         '<button type="button" role="tab" data-m="tab" data-id="' + t[0] + '" aria-selected="' + (kbTab === t[0]) + '">' + t[1] + '</button>').join('') + '</div>';
   }
   function loadLaws(again) {
@@ -1360,9 +1364,124 @@
     guideDlg.close(); renderKb();
     toast(g ? 'The guide was saved, and is recorded as checked by you.' : 'The guide was added.');
   });
-  /* What the tabs, the law library and the drafting guides do when something in them is pressed. */
+  /* ----- The firm's case bank: the court decisions it relies on ----- */
+  const BANK_SIDES = [['both', 'Either side'], ['plaintiff', 'Plaintiff or claimant'], ['defendant', 'Defendant or respondent']];
+  const sideText = s => (BANK_SIDES.find(x => x[0] === s) || BANK_SIDES[0])[1];
+  let bank = null, bankState = 'idle', bankFind = { q: '', side: '', checked: '' };
+  function loadBank() {
+    if (bankState === 'loading' || bank) return Promise.resolve();
+    bankState = 'loading';
+    return getJson('/authorities').then(d => { bank = d; bankState = 'ready'; }, () => { bankState = 'failed'; })
+      .then(() => { if (!views.kb.hidden && kbView.name === 'list' && kbTab === 'bank') renderKb(); });
+  }
+  const bankLine = c => [c.citation, c.court, !c.citation && c.year ? c.year : ''].filter(Boolean).join(', ');
+  const bankChecked = c => c.checkedBy ? 'Checked by ' + c.checkedBy + ', ' + fmtDate(new Date(c.checkedAt)) : c.byAssistant ? 'Added by the assistant and not checked yet' : 'Added by ' + c.addedBy + ' and not checked yet';
+  const mayDeleteCase = c => canManage || !c.checkedBy;
+  function bankHtml() {
+    let html = '<div class="card-head sub"><div><h3>Case law</h3><p>The court decisions this firm relies on, each with the point it is used for and the side it helps. The assistant searches here before it cites case law, and says which cases a lawyer has checked. A case it adds from its own knowledge is marked as not checked: read it in the law report, correct the entry, then tick it as checked.</p></div>' +
+      '<button type="button" class="btn-solid" data-m="bank-add">Add a case</button></div>';
+    if (bankState === 'failed') return html + '<p class="empty">The case bank could not be loaded. Check the connection, then open this tab again.</p>';
+    if (!bank) return html + '<p class="empty">Loading the case bank…</p>';
+    if (!bank.length) return html + '<p class="empty">No cases yet. Add the decisions the firm relies on most, or ask the assistant about a point of law: the cases it relies on are added here for you to check.</p>';
+    const open = bank.filter(c => !c.checkedBy).length;
+    html += '<form class="law-find" id="bank-find"><input type="search" id="bank-q" value="' + esc(bankFind.q) + '" placeholder="Type a party’s name, a citation or a point of law" aria-label="Find a case">' +
+      '<select id="bank-fside" aria-label="Side it helps">' + options([['', 'Both sides'], ['plaintiff', 'For the plaintiff'], ['defendant', 'For the defendant']], bankFind.side) + '</select>' +
+      '<select id="bank-fchecked" aria-label="Checked or not">' + options([['', 'Checked or not'], ['yes', 'Checked'], ['no', 'Not checked (' + open + ')']], bankFind.checked) + '</select></form>';
+    return html + '<table class="tbl band" id="bank-table"><thead><tr><th>Case</th><th class="opt">Point</th><th class="opt2">Helps</th><th class="opt">Checked</th><th class="acts">Action</th></tr></thead><tbody>' +
+      bank.map(c => '<tr data-text="' + esc([c.name, c.citation, c.court, c.issue, c.holding, c.notes].join(' ').toLowerCase()) + '" data-side="' + c.side + '" data-checked="' + (c.checkedBy ? 'yes' : 'no') + '">' +
+        '<td class="main"><button type="button" class="link" data-m="bank" data-id="' + c.id + '">' + esc(c.name) + '</button><span class="row-sub">' + esc(bankLine(c)) + '</span></td>' +
+        '<td class="opt">' + esc(c.issue) + '</td><td class="tight opt2">' + sideText(c.side) + '</td>' +
+        '<td class="tight opt">' + (c.checkedBy ? esc('Checked by ' + c.checkedBy) : '<span class="tag soft">Not checked yet</span>') + '</td>' +
+        '<td class="acts">' + iconBtn('m', 'bank-edit', 'edit', 'Change or check ' + esc(c.name), c.id) + (mayDeleteCase(c) ? iconBtn('m', 'bank-del', 'bin', 'Delete ' + esc(c.name), c.id) : '') + '</td></tr>').join('') +
+      '</tbody></table><p class="empty" id="bank-none" hidden>No case matches. Clear the search, or add the case.</p>';
+  }
+  /* Shows only the cases that hold every word typed and fit the side and the checked filter. */
+  function narrowBank() {
+    const table = $('#bank-table'); if (!table) return;
+    const words = bankFind.q.toLowerCase().split(/\s+/).filter(Boolean);
+    let n = 0;
+    $$('tbody tr', table).forEach(tr => {
+      const on = words.every(w => tr.dataset.text.includes(w)) && (!bankFind.side || tr.dataset.side === bankFind.side || tr.dataset.side === 'both') && (!bankFind.checked || tr.dataset.checked === bankFind.checked);
+      tr.hidden = !on; if (on) n++;
+    });
+    $('#bank-none').hidden = n > 0; table.hidden = n === 0;
+  }
+  const bankDlg = $('#bank-dialog');
+  let bankFor = null;
+  const bankPart = (title, text) => text ? '<h3>' + title + '</h3>' + esc(text).split(/\n{2,}/).map(p => '<p>' + p.replace(/\n/g, '<br>') + '</p>').join('') : '';
+  /* Shows a case to read, or with edit the form to change it, check it, or add a new one. */
+  function openBank(c, edit) {
+    bankFor = c;
+    if (!$('#bank-side').options.length) $('#bank-side').innerHTML = options(BANK_SIDES, 'both');
+    $('#bank-title').textContent = !c ? 'Add a case' : edit ? 'Change or check this case' : c.name;
+    $('#bank-state').textContent = !c ? 'The assistant finds this case when it searches the bank for the point.' : bankChecked(c) + '.';
+    $('#bank-read').hidden = edit; $('#bank-fields').hidden = !edit;
+    $('#bank-save').hidden = !edit; $('#bank-edit').hidden = edit;
+    $('#bank-cancel').textContent = edit ? 'Cancel' : 'Close';
+    ['#bank-name', '#bank-issue', '#bank-holding'].forEach(id => { $(id).required = edit; });
+    if (edit) {
+      $('#bank-name').value = c ? c.name : ''; $('#bank-cite').value = c ? c.citation : ''; $('#bank-year').value = c && c.year ? c.year : '';
+      $('#bank-court').value = c ? c.court : ''; $('#bank-side').value = c ? c.side : 'both'; $('#bank-issue').value = c ? c.issue : '';
+      $('#bank-holding').value = c ? c.holding : ''; $('#bank-passages').value = c ? c.passages : ''; $('#bank-notes').value = c ? c.notes : '';
+      $('#bank-checked').checked = !!(c && c.checkedBy);
+    } else {
+      $('#bank-read').innerHTML = (c.checkedBy ? '' : '<p><strong>Not checked yet.</strong> The name, the citation and what the case decided may be wrong until a lawyer has read it in the law report.</p>') +
+        (bankLine(c) ? '<p>' + esc(bankLine(c)) + '</p>' : '') + bankPart('Point it is used for', c.issue) + bankPart('Helps', sideText(c.side)) + bankPart('What the court decided', c.holding) +
+        bankPart('Passages from the report', c.passages) + bankPart('Notes on using it', c.notes);
+    }
+    showErr('#bank-error', '');
+    if (!bankDlg.open) bankDlg.showModal();
+    if (edit) $('#bank-name').focus(); else $('#bank-read').scrollTop = 0;
+  }
+  $('#bank-cancel').addEventListener('click', () => bankDlg.close());
+  $('#bank-edit').addEventListener('click', () => openBank(bankFor, true));
+  $('#bank-form').addEventListener('submit', async e => {
+    e.preventDefault();
+    if ($('#bank-fields').hidden) return;
+    const c = bankFor, was = !!(c && c.checkedBy);
+    const r = await callJson(c ? 'PUT' : 'POST', '/authorities' + (c ? '/' + c.id : ''), {
+      name: $('#bank-name').value.trim(), citation: $('#bank-cite').value.trim(), year: $('#bank-year').value.trim() || null, court: $('#bank-court').value.trim(),
+      side: $('#bank-side').value, issue: $('#bank-issue').value.trim(), holding: $('#bank-holding').value.trim(), passages: $('#bank-passages').value.trim(),
+      notes: $('#bank-notes').value.trim(), checked: $('#bank-checked').checked });
+    if (!r.ok) { showErr('#bank-error', firstError(r, 'The case could not be saved. Check the connection, then try again.')); return; }
+    if (!bank) bank = [];
+    if (c && bank.indexOf(c) > -1) bank.splice(bank.indexOf(c), 1, r.data); else bank.push(r.data);
+    bankDlg.close(); if (!views.kb.hidden) renderKb();
+    toast(r.data.checkedBy && !was ? 'The case was saved, and is recorded as checked by you.' : c ? 'The case was saved.' : 'The case was added.');
+  });
+  /* The cases an answer read in the case bank, and the ones it added there. Each opens its entry. */
+  function bankEl(used) {
+    const box = el('div', 'lib');
+    const row = (label, list) => list.length ? '<div class="lib-row"><span class="lib-label">' + label + '</span>' + list.map(c =>
+      '<button type="button" class="chip" data-bankref="' + c.id + '" title="' + esc([c.citation, c.checked ? 'Checked' : 'Not checked yet'].filter(Boolean).join('. ')) + '">' + esc(c.name) + '</button>').join('') + '</div>' : '';
+    const read = (used.read || []).filter(c => !(used.added || []).some(a => a.id === c.id));
+    box.innerHTML = '<p class="lib-title">The firm’s case bank</p>' + row('Checked by the firm', read.filter(c => c.checked)) + row('In the bank, not checked yet', read.filter(c => !c.checked)) +
+      row('Added by this answer, to be checked', used.added || []);
+    return box;
+  }
+  document.addEventListener('click', async e => {
+    const r = e.target.closest('[data-bankref]'); if (!r) return;
+    await loadBank();
+    const c = (bank || []).find(x => x.id === +r.dataset.bankref);
+    if (c) openBank(c, false); else toast(bankState === 'failed' ? 'The case bank could not be loaded. Check the connection, then try again.' : 'This case is no longer in the case bank.');
+  });
+
+  /* What the tabs, the law library, the drafting guides and the case bank do when something in them is pressed. */
   function memoryAction(btn) {
     const a = btn.dataset.m, id = btn.dataset.id;
+    const kase = (bank || []).find(x => x.id === +id);
+    if (a === 'bank-add') { openBank(null, true); return; }
+    if (a === 'bank' && kase) { openBank(kase, false); return; }
+    if (a === 'bank-edit' && kase) { openBank(kase, true); return; }
+    if (a === 'bank-del' && kase) {
+      askConfirm('Delete “' + kase.name + '”?', 'The assistant no longer finds this case in the bank. This cannot be undone.', async () => {
+        const r = await callJson('DELETE', '/authorities/' + kase.id, {});
+        if (!r.ok) { toast(firstError(r, 'The case could not be deleted. Check the connection, then try again.')); return; }
+        bank.splice(bank.indexOf(kase), 1);
+        if (!views.kb.hidden) renderKb();
+      });
+      return;
+    }
     if (a === 'tab') { kbTab = id; lawFind = { q: '', place: '', hits: null, busy: false }; renderKb(); return; }
     if (a === 'law') { showLaw(id); return; }
     if (a === 'prov') { openProvision(id, btn.dataset.n); return; }
@@ -1389,13 +1508,21 @@
     });
   }
   kbBody.addEventListener('submit', e => {
+    if (e.target.id === 'bank-find') { e.preventDefault(); return; }
     if (e.target.id !== 'law-find') return;
     e.preventDefault();
     lawFind.q = $('#law-q').value;
     searchLaws(kbView.name === 'law' ? kbView.slug : null);
   });
-  kbBody.addEventListener('input', e => { if (e.target.id === 'law-q') { lawFind.q = e.target.value; if (kbView.name === 'list') narrowLaws(); } });
-  kbBody.addEventListener('change', e => { if (e.target.id === 'law-place') { lawFind.place = e.target.value; lawFind.hits = null; renderKb(); } });
+  kbBody.addEventListener('input', e => {
+    if (e.target.id === 'law-q') { lawFind.q = e.target.value; if (kbView.name === 'list') narrowLaws(); }
+    if (e.target.id === 'bank-q') { bankFind.q = e.target.value; narrowBank(); }
+  });
+  kbBody.addEventListener('change', e => {
+    if (e.target.id === 'law-place') { lawFind.place = e.target.value; lawFind.hits = null; renderKb(); }
+    if (e.target.id === 'bank-fside') { bankFind.side = e.target.value; narrowBank(); }
+    if (e.target.id === 'bank-fchecked') { bankFind.checked = e.target.value; narrowBank(); }
+  });
 
   /* ---------- Import case folders: tick the cases to bring into the chat ---------- */
   const pickDlg = $('#pick-dialog'), pickBody = $('#pick-body');

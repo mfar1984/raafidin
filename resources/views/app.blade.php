@@ -322,6 +322,7 @@
             <label class="tg wide"><span><span class="t-name">Law library</span><span class="t-help">The assistant reads a provision in the firm’s law library before it says what the provision provides. Off: it answers from its own knowledge only.</span></span><input type="checkbox" class="switch" id="s-library" data-name="Law library" checked></label>
             <label class="tg wide"><span><span class="t-name">Case notes</span><span class="t-help">The assistant notes the key points of a case and keeps them up to date, so the next chat starts from them. Off: it reads the notes and only people change them.</span></span><input type="checkbox" class="switch" id="s-casenotes" data-name="Case notes" checked></label>
             <label class="tg wide"><span><span class="t-name">Drafting guides</span><span class="t-help">Before it drafts a document, the assistant reads the firm’s guide for that kind of document.</span></span><input type="checkbox" class="switch" id="s-guides" data-name="Drafting guides" checked></label>
+            <label class="tg wide"><span><span class="t-name">Case bank</span><span class="t-help">Before it cites case law, the assistant searches the firm’s case bank. It adds the cases it relies on from its own knowledge, marked as not checked, for a lawyer to check.</span></span><input type="checkbox" class="switch" id="s-casebank" data-name="Case bank" checked></label>
             <label class="tg wide"><span><span class="t-name">Open case files only when needed</span><span class="t-help">Off: every file of an imported case folder goes to the assistant, which is the most thorough. On: the first chat reads them all and describes each one; later chats get the descriptions and open only the files a question needs, which costs less on large folders.</span></span><input type="checkbox" class="switch" id="s-lean" data-name="Open case files only when needed"></label>
           </div>
         </section>
@@ -568,6 +569,41 @@
       <button type="button" class="btn" id="law-whole">Open the whole law</button>
       <button type="button" class="btn-solid" id="law-close">Close</button>
     </div>
+  </dialog>
+
+  <dialog class="dialog wide" id="bank-dialog" aria-labelledby="bank-title">
+    <form id="bank-form" autocomplete="off">
+      <h2 id="bank-title"></h2>
+      <p class="hint" id="bank-state"></p>
+      <div id="bank-read" class="guide-read" tabindex="0"></div>
+      <div id="bank-fields">
+        <label for="bank-name">Name of the case</label>
+        <input type="text" id="bank-name" maxlength="300" required placeholder="The parties, as reported">
+        <div class="row2">
+          <div><label for="bank-cite">Citation</label><input type="text" id="bank-cite" maxlength="200" placeholder="As in the law report"></div>
+          <div><label for="bank-year">Year decided</label><input type="number" id="bank-year" min="1800" max="2100" step="1" inputmode="numeric"></div>
+        </div>
+        <div class="row2">
+          <div><label for="bank-court">Court</label><input type="text" id="bank-court" maxlength="120" placeholder="For example, Federal Court"></div>
+          <div><label for="bank-side">Helps</label><select id="bank-side"></select></div>
+        </div>
+        <label for="bank-issue">Point it is used for</label>
+        <input type="text" id="bank-issue" maxlength="200" required placeholder="For example, Limitation: when time starts to run for a contract claim">
+        <label for="bank-holding">What the court decided</label>
+        <textarea id="bank-holding" rows="5" maxlength="6000" required></textarea>
+        <label for="bank-passages">Passages from the report</label>
+        <textarea id="bank-passages" rows="5" maxlength="6000" placeholder="The words the firm quotes, each with its paragraph or page number"></textarea>
+        <label for="bank-notes">Notes on using it</label>
+        <textarea id="bank-notes" rows="3" maxlength="6000" placeholder="How to use it, and how the other side may answer or distinguish it"></textarea>
+        <label class="check"><input type="checkbox" id="bank-checked"><span>I have read this case in the law report, and what is written here is right.</span></label>
+      </div>
+      <p class="form-error" id="bank-error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button type="button" class="btn" id="bank-cancel">Close</button>
+        <button type="button" class="btn" id="bank-edit">Change or check</button>
+        <button type="submit" class="btn-solid" id="bank-save">Save case</button>
+      </div>
+    </form>
   </dialog>
 
   <dialog class="dialog wide" id="guide-dialog" aria-labelledby="guide-title">

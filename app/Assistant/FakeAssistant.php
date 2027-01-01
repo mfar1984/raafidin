@@ -107,6 +107,12 @@ TEXT;
             $said[] = '- Drafting guide: '.mb_substr(preg_replace('/\s+/', ' ', $tools->run('read_drafting_guide', ['guide' => 'nod'])['text']), 0, 200);
         }
 
+        if (in_array('search_case_bank', $has, true) && preg_match('/\b(case law|authority|authorities|autoriti|precedent|duluan|kes mahkamah)\b/i', $asked)) {
+            $said[] = '- Case bank search: '.mb_substr(preg_replace('/\s+/', ' ', $tools->run('search_case_bank', ['query' => $asked])['text']), 0, 260);
+            $said[] = '- Case bank: '.$tools->run('save_case_to_bank', ['name' => 'Sample Plaintiff v Sample Defendant (sample entry, not a real case)', 'issue' => 'Sample entry from the sample assistant',
+                'holding' => 'This entry only shows where a case added by the assistant appears. It is not a real decision. Delete it.', 'side' => 'both'])['text'];
+        }
+
         if ($said) {
             $tools->settled();
         }

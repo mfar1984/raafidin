@@ -46,8 +46,8 @@ class Firm
                 'rules' => "Address clients as tuan or puan.\nMark every draft as a draft until a lawyer has checked it.",
                 'note' => 'General information on Malaysian law, not legal advice. Check each source before you rely on it.',
                 'archive' => $archive,
-                // The memories the assistant works from: the law library, the notes of each case, the firm's drafting guides.
-                'library' => true, 'casenotes' => true, 'guides' => true,
+                // The memories the assistant works from: the law library, the notes of each case, the firm's drafting guides, its case bank.
+                'library' => true, 'casenotes' => true, 'guides' => true, 'casebank' => true,
                 // Off: a case folder's files all go to the assistant. On: it gets their descriptions and opens the ones a question needs.
                 'lean' => false,
             ],
@@ -85,7 +85,7 @@ class Firm
                 'kbfirst' => ['required', 'boolean'], 'draft' => $one('auto', 'ask', 'always'),
                 'anslang' => $one('same', 'en', 'ms'), 'courtlang' => $one('both', 'ms', 'en'),
                 'rules' => $text(4000), 'note' => $text(300), 'archive' => ['required', 'numeric', 'min:1', 'max:900'],
-                'library' => ['sometimes', 'boolean'], 'casenotes' => ['sometimes', 'boolean'], 'guides' => ['sometimes', 'boolean'], 'lean' => ['sometimes', 'boolean'],
+                'library' => ['sometimes', 'boolean'], 'casenotes' => ['sometimes', 'boolean'], 'guides' => ['sometimes', 'boolean'], 'casebank' => ['sometimes', 'boolean'], 'lean' => ['sometimes', 'boolean'],
             ],
         };
     }

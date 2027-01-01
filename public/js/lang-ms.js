@@ -788,6 +788,69 @@
     /* Confirm dialog */
     'Delete', 'Padam',
 
+    /* The case bank */
+    'Case bank', 'Bank kes',
+    'Case law', 'Bank kes',
+    'Before it cites case law, the assistant searches the firm’s case bank. It adds the cases it relies on from its own knowledge, marked as not checked, for a lawyer to check.', 'Sebelum memetik kes mahkamah, pembantu mencari dalam bank kes firma. Kes yang disandarkannya daripada pengetahuannya sendiri ditambah dengan tanda belum disemak, untuk disemak oleh peguam.',
+    'What the assistant works from: the documents of each case, the text of the law, the firm’s own way of drafting, and the court decisions it relies on.', 'Bahan kerja pembantu: dokumen setiap kes, teks undang-undang, cara firma sendiri menderaf, dan keputusan mahkamah yang disandarkan firma.',
+    'Name of the case', 'Nama kes',
+    'The parties, as reported', 'Pihak-pihak, seperti dilaporkan',
+    'Citation', 'Petikan',
+    'As in the law report', 'Seperti dalam laporan undang-undang',
+    'Year decided', 'Tahun diputuskan',
+    'Court', 'Mahkamah',
+    'For example, Federal Court', 'Contohnya, Mahkamah Persekutuan',
+    'Helps', 'Membantu',
+    'Point it is used for', 'Isu yang disokongnya',
+    'For example, Limitation: when time starts to run for a contract claim', 'Contohnya, Had masa: bila masa mula berjalan bagi tuntutan kontrak',
+    'What the court decided', 'Apa yang diputuskan mahkamah',
+    'Passages from the report', 'Petikan daripada laporan',
+    'The words the firm quotes, each with its paragraph or page number', 'Ayat yang dipetik firma, setiap satu dengan nombor perenggan atau halaman',
+    'Notes on using it', 'Nota cara menggunakannya',
+    'How to use it, and how the other side may answer or distinguish it', 'Cara menggunakannya, dan cara pihak lawan mungkin menjawab atau membezakannya',
+    'I have read this case in the law report, and what is written here is right.', 'Saya telah membaca kes ini dalam laporan undang-undang, dan apa yang ditulis di sini betul.',
+    'Change or check', 'Ubah atau semak',
+    'Save case', 'Simpan kes',
+    'Add a case', 'Tambah kes',
+    'Change or check this case', 'Ubah atau semak kes ini',
+    'Plaintiff or claimant', 'Plaintif atau pihak menuntut',
+    'Defendant or respondent', 'Defendan atau responden',
+    'Added by the assistant and not checked yet', 'Ditambah oleh pembantu dan belum disemak',
+    'Added by the assistant and not checked yet.', 'Ditambah oleh pembantu dan belum disemak.',
+    'The court decisions this firm relies on, each with the point it is used for and the side it helps. The assistant searches here before it cites case law, and says which cases a lawyer has checked. A case it adds from its own knowledge is marked as not checked: read it in the law report, correct the entry, then tick it as checked.', 'Keputusan mahkamah yang disandarkan firma ini, setiap satu dengan isu yang disokongnya dan pihak yang dibantunya. Pembantu mencari di sini sebelum memetik kes mahkamah, dan menyatakan kes mana yang telah disemak peguam. Kes yang ditambahnya daripada pengetahuannya sendiri ditanda belum disemak: baca kes itu dalam laporan undang-undang, betulkan catatan, kemudian tandakan sebagai disemak.',
+    'The case bank could not be loaded. Check the connection, then open this tab again.', 'Bank kes tidak dapat dimuatkan. Semak sambungan, kemudian buka tab ini semula.',
+    'The case bank could not be loaded. Check the connection, then try again.', 'Bank kes tidak dapat dimuatkan. Semak sambungan, kemudian cuba lagi.',
+    'Loading the case bank…', 'Memuatkan bank kes…',
+    'No cases yet. Add the decisions the firm relies on most, or ask the assistant about a point of law: the cases it relies on are added here for you to check.', 'Belum ada kes. Tambah keputusan yang paling kerap disandarkan firma, atau tanya pembantu tentang sesuatu isu undang-undang: kes yang disandarkannya ditambah di sini untuk anda semak.',
+    'Type a party’s name, a citation or a point of law', 'Taip nama pihak, petikan atau isu undang-undang',
+    'Find a case', 'Cari kes',
+    'Side it helps', 'Pihak yang dibantu',
+    'Both sides', 'Kedua-dua pihak',
+    'For the plaintiff', 'Untuk plaintif',
+    'For the defendant', 'Untuk defendan',
+    'Checked or not', 'Disemak atau belum',
+    'Point', 'Isu',
+    'No case matches. Clear the search, or add the case.', 'Tiada kes yang sepadan. Kosongkan carian, atau tambah kes itu.',
+    'The assistant finds this case when it searches the bank for the point.', 'Pembantu menemui kes ini apabila mencari isu tersebut dalam bank.',
+    'Not checked yet.', 'Belum disemak.',
+    'The name, the citation and what the case decided may be wrong until a lawyer has read it in the law report.', 'Nama, petikan dan apa yang diputuskan kes ini mungkin salah sehingga seorang peguam membacanya dalam laporan undang-undang.',
+    'The case was saved, and is recorded as checked by you.', 'Kes telah disimpan, dan direkodkan sebagai disemak oleh anda.',
+    'The case was saved.', 'Kes telah disimpan.',
+    'The case was added.', 'Kes telah ditambah.',
+    'The case could not be deleted. Check the connection, then try again.', 'Kes tidak dapat dipadam. Semak sambungan, kemudian cuba lagi.',
+    'This case is no longer in the case bank.', 'Kes ini tiada lagi dalam bank kes.',
+    'The assistant no longer finds this case in the bank. This cannot be undone.', 'Pembantu tidak lagi menemui kes ini dalam bank. Tindakan ini tidak boleh dibuat asal.',
+    'The firm’s case bank', 'Bank kes firma',
+    'Checked by the firm', 'Disemak oleh firma',
+    'In the bank, not checked yet', 'Dalam bank, belum disemak',
+    'Added by this answer, to be checked', 'Ditambah oleh jawapan ini, perlu disemak',
+    'Give the name of the case, for example the parties.', 'Berikan nama kes, contohnya pihak-pihak.',
+    'Say what point the case is used for.', 'Nyatakan isu yang disokong oleh kes ini.',
+    'Say what the court decided.', 'Nyatakan apa yang diputuskan mahkamah.',
+    'Give the year the case was decided.', 'Berikan tahun kes diputuskan.',
+    'Give the year as a number, for example 2019.', 'Berikan tahun sebagai nombor, contohnya 2019.',
+    'This case has been checked. Ask someone who looks after the settings to delete it.', 'Kes ini telah disemak. Minta seseorang yang menjaga tetapan untuk memadamnya.',
+
     /* Memories: case notes, the law library, the drafting guides */
     'Number', 'Nombor',
     'Previous', 'Sebelumnya',
@@ -1017,6 +1080,15 @@
   add('The workflow of “(.+)” has been changed since this answer, so the answer’s changes cannot be undone in one go\\. Change the steps on the Case screen instead\\.', function (m) {
     return 'Aliran kerja “' + m[1] + '” telah diubah selepas jawapan ini, jadi perubahan jawapan ini tidak boleh dibuat asal sekali gus. Ubah langkah di skrin Kes.';
   });
+  /* The case bank */
+  add('Searching the case bank for (“.+)', function (m) { return 'Mencari dalam bank kes: ' + m[1]; });
+  add('Saved to the case bank, not checked: (.+)', function (m) { return 'Disimpan dalam bank kes, belum disemak: ' + m[1]; });
+  add('Added by (.+) and not checked yet(\\.?)', function (m) { return 'Ditambah oleh ' + m[1] + ' dan belum disemak' + m[2]; });
+  add('Checked by ([^,]+)', function (m) { return 'Disemak oleh ' + m[1]; });
+  add('Not checked \\((\\d+)\\)', function (m) { return 'Belum disemak (' + m[1] + ')'; });
+  add('Change or check (.+)', function (m) { return 'Ubah atau semak ' + m[1]; });
+  add('This case is already in the case bank: (.+)\\.', function (m) { return 'Kes ini sudah ada dalam bank kes: ' + m[1] + '.'; });
+  add('The case bank keeps up to ([\\d,]+) cases\\. Delete some first\\.', function (m) { return 'Bank kes menyimpan sehingga ' + m[1] + ' kes. Padam beberapa dahulu.'; });
   /* Memories: case notes, the law library, the drafting guides */
   var TOPIC_MS = { 'Facts': 'Fakta', 'Parties': 'Pihak-pihak', 'Key dates': 'Tarikh penting', 'Position and strategy': 'Pendirian dan strategi', 'Decisions and instructions': 'Keputusan dan arahan', 'Open points': 'Perkara belum selesai' };
   function noteLine(s) {
@@ -1371,7 +1443,7 @@
   /* Free text that people or Claude wrote: never looked at. */
   var SKIP_CLASS = ['paper', 'draft-body', 'draft-title', 'h-title', 'file-link', 'chip', 'question', 's-name', 'out-name', 'note'];
   /* The app's own labels inside the chat thread, used only when THREAD_UI is on. */
-  var CHROME_CLASS = ['who', 'usage', 'turn-note', 'thread-wait', 'arch-bar', 'arch-end', 'draft-head', 'status', 'src-more', 'notes', 'ref', 'thought', 'wf-lines', 'wf-note', 'lib-title'];
+  var CHROME_CLASS = ['who', 'usage', 'turn-note', 'thread-wait', 'arch-bar', 'arch-end', 'draft-head', 'status', 'src-more', 'notes', 'ref', 'thought', 'wf-lines', 'wf-note', 'lib-title', 'lib-label'];
 
   function classOf(n) { var c = n.getAttribute && n.getAttribute('class'); return c ? ' ' + c + ' ' : ''; }
   function hasAny(cl, list) { for (var k = 0; k < list.length; k++) if (cl.indexOf(' ' + list[k] + ' ') > -1) return true; return false; }

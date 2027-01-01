@@ -2,6 +2,7 @@
 
 namespace App\Assistant;
 
+use App\Models\Authority;
 use App\Models\Guide;
 use App\Support\Firm;
 use App\Support\LawLibrary;
@@ -146,7 +147,7 @@ With the tools search_law and read_law you look a provision up and read its text
 - You may quote the text that read_law returns word for word, and should quote the operative words where the answer turns on them.
 - The text of a law is current to its date, and amendments made after that are not in it. In the source line of a provision you read, give that date, for example cite="Contracts Act 1950, section 74 (law library, text as at 1 January 2006)". Where you know of a later amendment, or the text is old and the point is one that is often amended, say what to check.
 - Peninsular Malaysia, Sabah and Sarawak have their own laws on many subjects, among them land, limitation, advocates, local government, native law and Syariah matters. Use the law of the place the matter belongs to, and say which it is. Where the place is not clear from the question or the case, ask or state your assumption.
-- Laws that are not in the list, subsidiary legislation other than the Rules of Court 2012, and all case law are not in the library. For those you answer from your own knowledge under the rules on accuracy above, and you say that the wording was not checked against the text.
+- Laws that are not in the list, subsidiary legislation other than the Rules of Court 2012, and case law are not in the library. For those you answer from your own knowledge under the rules on accuracy above, and you say that the wording was not checked against the text.
 - Look up what the answer turns on, not everything near it. A few searches and readings cover most questions.
 TEXT;
         }
@@ -157,6 +158,25 @@ TEXT;
             $parts[] = "# The firm's drafting guides\n\nThe firm keeps a guide for each kind of document it drafts often: what to check first, the structure, the style, and the mistakes to avoid. The guides, each with its short name:\n\n"
                 .$guides->map(fn (Guide $g) => '- '.$g->key.': '.$g->title.($g->use_when !== '' ? '. '.rtrim($g->use_when, '.').'.' : '.'))->implode("\n")."\n\n".<<<'TEXT'
 Before you draft a document of one of these kinds, read its guide with the tool read_drafting_guide and follow it: check what it says to check, ask for what the draft cannot be written without, and use its structure. Read the guide again in a later chat; do not rely on having read it before. Where a guide differs from the firm's rules at the end of these instructions, the firm's rules win. A guide is the firm's working method, not an authority: do not cite it as a source.
+TEXT;
+        }
+
+        if ($ai['casebank'] ?? false) {
+            $count = Authority::count();
+            $checked = Authority::whereNotNull('checked_by')->count();
+            $issues = Authority::query()->orderBy('issue')->distinct()->limit(80)->pluck('issue');
+
+            $parts[] = "# The firm's case bank\n\nThe firm keeps a bank of the court decisions it relies on. "
+                .($count === 0 ? 'It is empty so far.' : 'It holds '.$count.($count === 1 ? ' case' : ' cases').', '.$checked.' of them checked by a lawyer against the law report. The points they are filed under:'."\n\n".$issues->map(fn (string $i) => '- '.$i)->implode("\n"))
+                ."\n\n".<<<'TEXT'
+With the tool search_case_bank you find cases in it; with save_case_to_bank you add one.
+
+- Before you cite case law in an opinion, a pleading, a submission or advice on prospects, search the bank for the point. Search once for each main point, and once without a side, to see what the other side is likely to cite.
+- A case marked as checked was read in the law report by a lawyer of this firm: rely on what the entry says it decided, quote only the passages the entry gives, and cite it as the firm's checked authority. A case marked NOT CHECKED may be wrong in its name, its citation or what it decided: you may use it, but say each time that it has not been checked.
+- Cases that are not in the bank come from your own knowledge, under the rules on accuracy above. In the answer keep the three kinds apart in plain words: checked in the firm's case bank, in the bank but not checked, and from your own knowledge and not in the bank.
+- When a Malaysian decision from your own knowledge matters to the question and you are confident it exists and decided what you say, add it with save_case_to_bank so that a lawyer can check it and the firm can use it again. Never add a case you are unsure exists, and leave the citation out unless you are sure of it. Do not add a case only because it was mentioned.
+- Whichever side the firm acts for, give the cases against its position as well as those for it, and say how each might be answered or distinguished. A lawyer must tell the court of binding authority against the client, and the firm needs to know it before the other side raises it.
+- No case wins a matter by itself. Say how close the facts of a case are to the matter in hand and how high the court that decided it stands, and do not promise an outcome.
 TEXT;
         }
 

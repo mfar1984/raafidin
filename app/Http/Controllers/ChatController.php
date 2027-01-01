@@ -10,6 +10,7 @@ use App\Assistant\GuideTools;
 use App\Assistant\LawTools;
 use App\Assistant\NoteTools;
 use App\Assistant\SystemPrompt;
+use App\Assistant\AuthorityTools;
 use App\Assistant\ToolBox;
 use App\Assistant\WorkflowTools;
 use App\Models\ActivityLog;
@@ -239,7 +240,7 @@ class ChatController extends Controller
         }
 
         // What the assistant may do while it answers: change the workflow and the notes of these cases, open their
-        // files, look up the law library, and read the firm's drafting guides.
+        // files, look up the law library, read the firm's drafting guides, and search and add to its case bank.
         $sets = [];
         if ($cases) {
             $sets['workflow'] = new WorkflowTools($cases, $user);
@@ -255,6 +256,9 @@ class ChatController extends Controller
         }
         if (Firm::get('ai.guides') && Guide::query()->exists()) {
             $sets['guides'] = new GuideTools;
+        }
+        if (Firm::get('ai.casebank')) {
+            $sets['bank'] = new AuthorityTools($user);
         }
         $tools = new ToolBox($sets);
 
@@ -312,11 +316,12 @@ class ChatController extends Controller
                     'error' => $reply->failure(),
                     'workflow_changes' => $tools->changes() ?: null,
                     'library' => $tools->reads() ?: null,
+                    'bank' => $tools->bank(),
                 ]);
                 Spend::record($user, $reply);
             } catch (AssistantError $e) {
                 // What was changed before the answer failed stays changed, so it is kept with the answer all the same.
-                $answer = $chat->messages()->create(['role' => 'assistant', 'content' => $e->partial, 'error' => $e->getMessage(), 'workflow_changes' => $tools->changes() ?: null, 'library' => $tools->reads() ?: null]);
+                $answer = $chat->messages()->create(['role' => 'assistant', 'content' => $e->partial, 'error' => $e->getMessage(), 'workflow_changes' => $tools->changes() ?: null, 'library' => $tools->reads() ?: null, 'bank' => $tools->bank()]);
             }
 
             // A file the assistant opened is now one of the question's files.
@@ -451,6 +456,8 @@ class ChatController extends Controller
             'changes' => $answer?->workflowChanges(),
             // The provisions the answer read in the law library.
             'library' => $answer?->library,
+            // The cases the answer read in the firm's case bank, and the ones it added there.
+            'bank' => $answer?->bank,
             'usage' => $answer?->input_tokens === null ? null : [
                 'input' => (int) $answer->input_tokens,
                 'cached' => (int) $answer->cache_read_tokens,

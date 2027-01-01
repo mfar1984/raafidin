@@ -3,7 +3,7 @@
 namespace App\Assistant;
 
 /**
- * Several sets of tools offered together. Each set has a name (workflow, notes, files, library),
+ * Several sets of tools offered together. Each set has a name (workflow, notes, files, library, guides, bank),
  * which the chat screen uses to say what the assistant is doing.
  */
 class ToolBox implements Tools
@@ -81,6 +81,16 @@ class ToolBox implements Tools
         }
 
         return $all;
+    }
+
+    /**
+     * The cases the answer read in the firm's case bank and the ones it added.
+     *
+     * @return array{read: list<array<string, mixed>>, added: list<array<string, mixed>>}|null
+     */
+    public function bank(): ?array
+    {
+        return isset($this->sets['bank']) && method_exists($this->sets['bank'], 'used') ? $this->sets['bank']->used() : null;
     }
 
     /**

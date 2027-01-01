@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\AccountController;
 use App\Http\Controllers\Auth\LoginController;
+use App\Http\Controllers\AuthorityController;
 use App\Http\Controllers\CaseController;
 use App\Http\Controllers\ChatController;
 use App\Http\Controllers\ChatFileController;
@@ -58,6 +59,12 @@ Route::middleware(['auth', 'role:active'])->group(function () {
     Route::get('/laws/search', [LawController::class, 'search']);
     Route::get('/laws/{law:slug}', [LawController::class, 'show']);
     Route::get('/laws/{law:slug}/provision', [LawController::class, 'provision']);
+
+    // The firm's case bank: everyone reads it, adds to it and corrects it.
+    Route::get('/authorities', [AuthorityController::class, 'index']);
+    Route::post('/authorities', [AuthorityController::class, 'store']);
+    Route::put('/authorities/{authority}', [AuthorityController::class, 'update'])->whereNumber('authority');
+    Route::delete('/authorities/{authority}', [AuthorityController::class, 'destroy'])->whereNumber('authority');
 
     // The firm's drafting guides: everyone reads them, the people who look after the settings change them.
     Route::get('/guides', [GuideController::class, 'index']);

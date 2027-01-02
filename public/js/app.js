@@ -674,13 +674,13 @@
             if (chat.stopping) sendStop(chat);
           } else if (event === 'thinking') {
             if (!chat.stopping) live.thinking(data.title);
-          } else if (event === 'workflow' || event === 'notes' || event === 'library' || event === 'files' || event === 'guides' || event === 'bank' || event === 'templates') {
+          } else if (event === 'workflow' || event === 'notes' || event === 'library' || event === 'files' || event === 'guides' || event === 'bank' || event === 'templates' || event === 'bundles') {
             /* The assistant used one of its tools: it changed a case's workflow or notes (the case as it now stands,
                or one line saying what was changed), looked something up in the law library, opened a file, or read a guide. */
             if (data.cases) { takeCases(data.cases); return; }
             /* The firm's templates as they now stand, after the assistant changed them. */
             if (data.templates) { takeTemplates(data.templates); return; }
-            if (data.line) live.tool((event === 'workflow' ? 'Workflow: ' : event === 'notes' ? 'Case notes: ' : event === 'templates' ? 'Templates: ' : '') + data.line);
+            if (data.line) live.tool((event === 'workflow' ? 'Workflow: ' : event === 'notes' ? 'Case notes: ' : event === 'templates' ? 'Templates: ' : event === 'bundles' ? 'Bundles: ' : '') + data.line);
           } else if (event === 'text') {
             t.answer += data.text;
             live.wrote();
@@ -1317,6 +1317,14 @@
         '<p class="wf-note">' + (ch.undone ? 'Undone. The templates are as they were before this answer.' : 'Saved in Settings, Templates. Cases that have already started are not changed.') + '</p>';
       return box;
     }
+    if (ch.kind === 'bundles') {
+      box.innerHTML = '<div class="draft-head">' + svg(ICON.doc) + '<span class="wf-title">' + (ch.undone ? 'Bundle changes undone: ' : 'Bundles changed: ') + esc(ch.name) + '</span>' +
+        '<button type="button" data-w="open" data-kind="bundles" data-id="' + ch.case + '">Open the bundles</button>' +
+        (ch.undone ? '' : '<button type="button" data-w="undo" data-kind="bundles" data-id="' + ch.case + '">Undo</button>') + '</div>' +
+        '<ul class="wf-lines">' + ch.lines.map(l => '<li>' + esc(l) + '</li>').join('') + '</ul>' +
+        '<p class="wf-note">' + (ch.undone ? 'Undone. The bundles are as they were before this answer.' : 'No row is ticked as checked. Check each row against its document, then mark the bundle as final.') + '</p>';
+      return box;
+    }
     const notes = ch.kind === 'notes', kind = notes ? 'notes' : 'workflow';
     box.innerHTML = '<div class="draft-head">' + svg(notes ? ICON.doc : ICON.flow) + '<span class="wf-title">' +
       (notes ? (ch.undone ? 'Case notes undone: ' : 'Case notes saved: ') : (ch.undone ? 'Workflow changes undone: ' : 'Workflow changed: ')) + esc(ch.name) + '</span>' +
@@ -1364,7 +1372,19 @@
     if (btn.dataset.w === 'open') {
       if (!cases.some(c => c.id === id)) { toast('This case is no longer in the register.'); return; }
       openCase(id);
-      if (notes) { caseView.tab = 'notes'; renderCases(); }
+      if (notes || kind === 'bundles') { caseView.tab = kind; renderCases(); }
+      return;
+    }
+    if (kind === 'bundles') {
+      const done = (t.changes || []).find(x => x.case === id && x.kind === 'bundles');
+      if (!done || !chat || !t.id) return;
+      askConfirm('Undo these bundle changes?', 'The bundles of “' + done.name + '” go back to how they were before this answer. The documents stay in the case folder.', async () => {
+        const r = await callJson('POST', '/chats/' + chat.id + '/turns/' + t.id + '/undo', { case: id, kind: 'bundles' });
+        if (!r.ok) { toast(firstError(r, 'The changes could not be undone. Check the connection, then try again.')); return; }
+        t.changes = r.data.changes; takeCases(r.data.cases);
+        if (current === chat && box.isConnected) paintAnswer(box.closest('.turn'), t, false);
+        toast('The bundle changes were undone.');
+      }, 'Undo changes');
       return;
     }
     const ch = (t.changes || []).find(x => x.case === id && (x.kind || 'workflow') === kind);

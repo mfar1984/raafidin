@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\Bundles;
 use App\Support\CaseNotes;
 use App\Support\Workflow;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -122,6 +123,10 @@ class LegalCase extends Model
         $names = $this->files()->reorder('id')->pluck('name')->all();
         if ($names) {
             $lines[] = 'Files in the case folder, by name: '.implode('; ', $names);
+        }
+
+        if ($this->bundles) {
+            $lines[] = 'Bundles of documents of this case: '.implode('; ', array_map(fn ($b) => '[bundle '.$b['id'].'] '.Bundles::title($b).', '.count($b['rows'] ?? []).' '.(count($b['rows'] ?? []) === 1 ? 'document' : 'documents'), $this->bundles)).'.';
         }
 
         // What the firm and the assistant noted about the case in earlier chats.

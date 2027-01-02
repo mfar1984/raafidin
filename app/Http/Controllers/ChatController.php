@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Assistant\Assistant;
+use App\Assistant\BundleTools;
 use App\Assistant\AssistantError;
 use App\Assistant\Cost;
 use App\Assistant\FileTools;
@@ -22,6 +23,7 @@ use App\Models\ChatMessage;
 use App\Models\FirmSetting;
 use App\Models\Guide;
 use App\Models\LegalCase;
+use App\Support\Bundles;
 use App\Support\CaseNotes;
 use App\Support\Firm;
 use App\Support\LawLibrary;
@@ -274,12 +276,13 @@ class ChatController extends Controller
             ActivityLog::record('Chat', 'Archived the earlier part of a chat', $chat->title, $user);
         }
 
-        // What the assistant may do while it answers: change the workflow and the notes of these cases, open their
+        // What the assistant may do while it answers: change the workflow, the bundles and the notes of these cases, open their
         // files, look up the law library, read the firm's drafting guides, search and add to its case bank,
         // and change the firm's workflow templates.
         $sets = [];
         if ($cases) {
             $sets['workflow'] = new WorkflowTools($cases, $user);
+            $sets['bundles'] = new BundleTools($cases, $user);
             if (Firm::get('ai.casenotes')) {
                 $sets['notes'] = new NoteTools($cases, $user);
             }
@@ -364,7 +367,7 @@ class ChatController extends Controller
             $tools->listen(function (string $channel, array $event) use ($send, $live): void {
                 $send($channel, $event);
                 if (! empty($event['line'])) {
-                    $live->note(($channel === 'workflow' ? 'Workflow: ' : ($channel === 'notes' ? 'Case notes: ' : ($channel === 'templates' ? 'Templates: ' : ''))).$event['line']);
+                    $live->note(($channel === 'workflow' ? 'Workflow: ' : ($channel === 'notes' ? 'Case notes: ' : ($channel === 'templates' ? 'Templates: ' : ($channel === 'bundles' ? 'Bundles: ' : '')))).$event['line']);
                 }
             });
 
@@ -507,7 +510,7 @@ class ChatController extends Controller
         abort_unless($answer && $answer->role === 'assistant' && $answer->workflow_changes, 404);
 
         // With a case named, only that case's changes are undone; with a kind, only its workflow or only its notes.
-        $asked = $request->validate(['case' => ['nullable', 'integer'], 'kind' => ['nullable', 'in:workflow,notes,templates']]);
+        $asked = $request->validate(['case' => ['nullable', 'integer'], 'kind' => ['nullable', 'in:workflow,notes,templates,bundles']]);
         $only = $asked['case'] ?? null;
         $kind = $asked['kind'] ?? null;
         $user = $request->user();
@@ -544,15 +547,21 @@ class ChatController extends Controller
 
             $case = LegalCase::find($change['case']);
 
-            if (! $case || ! $case->openTo($user) || ($notes ? CaseNotes::mark($case->notes) : Workflow::mark($case->flow)) !== $change['after']) {
+            $bundles = $what === 'bundles';
+            $mark = $case ? ($notes ? CaseNotes::mark($case->notes) : ($bundles ? Bundles::mark($case->bundles) : Workflow::mark($case->flow))) : null;
+
+            if (! $case || ! $case->openTo($user) || $mark !== $change['after']) {
                 $kept[] = $change['name'];
                 $keptNotes = $notes;
+                $keptBundles = $bundles;
 
                 continue;
             }
 
             if ($notes) {
                 $case->notes = $change['before'];
+            } elseif ($bundles) {
+                $case->bundles = $change['before'];
             } else {
                 $case->flow = $change['before'];
             }
@@ -560,15 +569,17 @@ class ChatController extends Controller
             $case->save();
             $changes[$n]['undone'] = true;
             $restored[] = $case->id;
-            ActivityLog::record('Case', $notes ? 'Undid the assistant’s case notes' : 'Undid the assistant’s workflow changes', $case->name, $user);
+            ActivityLog::record('Case', $notes ? 'Undid the assistant’s case notes' : ($bundles ? 'Undid the assistant’s bundle changes' : 'Undid the assistant’s workflow changes'), $case->name, $user);
         }
 
         if (! $restored && $templates === null) {
             throw ValidationException::withMessages(['changes' => ! $kept ? 'These changes were already undone.' : (! empty($keptTemplates)
                 ? 'The templates have been changed since this answer, so the answer’s changes cannot be undone in one go. Change the templates in Settings instead.'
+                : (! empty($keptBundles)
+                ? 'The bundles of “'.implode('”, “', $kept).'” have been changed since this answer, so the answer’s changes cannot be undone in one go. Change the bundles on the Case screen instead.'
                 : (empty($keptNotes)
                 ? 'The workflow of “'.implode('”, “', $kept).'” has been changed since this answer, so the answer’s changes cannot be undone in one go. Change the steps on the Case screen instead.'
-                : 'The notes of “'.implode('”, “', $kept).'” have been changed since this answer, so the answer’s notes cannot be undone in one go. Change the notes on the Case screen instead.'))]);
+                : 'The notes of “'.implode('”, “', $kept).'” have been changed since this answer, so the answer’s notes cannot be undone in one go. Change the notes on the Case screen instead.')))]);
         }
 
         $answer->update(['workflow_changes' => $changes]);

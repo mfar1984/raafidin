@@ -60,6 +60,7 @@ TEXT;
         $told = array_filter(array_column($messages, 'context'));
 
         $text = $this->workflow($messages, $tools)
+            .$this->bundles($messages, $tools)
             .$this->templates($messages, $tools)
             .$this->memory($messages, $tools)
             .($names ? 'Files that reached the assistant in this chat: '.implode(', ', $names).".\n\n" : '')
@@ -119,6 +120,34 @@ TEXT;
         }
 
         return $said ? "The sample assistant used its memories to show how they work:\n\n".implode("\n", $said)."\n\n" : '';
+    }
+
+    /**
+     * So that building a bundle can be tried without a key: when the question has the word "bundle" in it and the chat
+     * holds a case folder, the sample assistant puts every file of the folder into a sample bundle.
+     *
+     * @param  list<array<string, mixed>>  $messages
+     */
+    private function bundles(array $messages, ?Tools $tools): string
+    {
+        $asked = (string) (($messages[array_key_last($messages)] ?? [])['content'] ?? '');
+        $told = implode("\n", array_filter(array_column($messages, 'context')));
+
+        if (! $tools || ! in_array('save_case_bundle', array_column($tools->definitions(), 'name'), true) || ! preg_match('/\bbundle|\bikatan/i', $asked)
+            || ! preg_match_all('/^Case id: (\d+)$/m', $told, $cases) || ! preg_match_all('/^Files in the case folder, by name: (.+)$/m', $told, $lists)) {
+            return '';
+        }
+
+        $case = (int) end($cases[1]);
+        $names = array_slice(explode('; ', end($lists[1])), 0, 9);
+        $said = [];
+        $said[] = '- '.mb_substr(preg_replace('/\s+/', ' ', $tools->run('read_case_bundles', ['case_id' => $case])['text']), 0, 200);
+        $said[] = '- '.$tools->run('save_case_bundle', ['case_id' => $case, 'kind' => 'own', 'volume' => 'Sample', 'documents' => array_map(
+            fn (string $name, int $n) => ['file' => $name, 'description' => 'Sample description of document '.($n + 1), 'date' => '2026-01-0'.($n + 1)],
+            $names, array_keys($names))])['text'];
+        $tools->settled();
+
+        return "The sample assistant built a bundle to show how it works:\n\n".implode("\n", $said)."\n\n";
     }
 
     /**

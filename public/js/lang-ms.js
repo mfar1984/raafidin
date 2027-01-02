@@ -261,6 +261,13 @@
     'Open the case', 'Buka kes',
     'Undone. The workflow is as it was before this answer.', 'Dibuat asal. Aliran kerja kembali seperti sebelum jawapan ini.',
     'Undo these workflow changes?', 'Buat asal perubahan aliran kerja ini?',
+    'Open the bundles', 'Buka ikatan',
+    'Undone. The bundles are as they were before this answer.', 'Dibuat asal. Ikatan kembali seperti sebelum jawapan ini.',
+    'No row is ticked as checked. Check each row against its document, then mark the bundle as final.', 'Tiada baris ditanda sebagai disemak. Semak setiap baris dengan dokumennya, kemudian tandakan ikatan sebagai muktamad.',
+    'Undo these bundle changes?', 'Buat asal perubahan ikatan ini?',
+    'The bundle changes were undone.', 'Perubahan ikatan telah dibuat asal.',
+    'The assistant changed a bundle', 'Pembantu mengubah ikatan',
+    'Undid the assistant’s bundle changes', 'Membuat asal perubahan ikatan oleh pembantu',
     'Workflow templates changed', 'Templat aliran kerja diubah',
     'Template changes undone', 'Perubahan templat dibuat asal',
     'Open the templates', 'Buka templat',
@@ -1108,6 +1115,25 @@
     m = /^Deleted the step (“.+”)$/.exec(s);
     return m ? 'Memadam langkah ' + m[1] : null;
   }
+  /* One line of what the assistant changed in a case's bundles. */
+  function bundleLine(s) {
+    var m = /^Added the bundle (“.+”) with (\d+) documents?$/.exec(s);
+    if (m) return 'Menambah ikatan ' + m[1] + ' dengan ' + m[2] + ' dokumen';
+    m = /^Changed the bundle (“.+”): (.+)$/.exec(s);
+    if (m) return 'Mengubah ikatan ' + m[1] + ': ' + m[2].replace('cover details', 'butiran muka depan').replace(' and ', ' dan ').replace(/documents \((\d+)\)/, 'dokumen ($1)');
+    m = /^Deleted the bundle (“.+”)$/.exec(s);
+    return m ? 'Memadam ikatan ' + m[1] : null;
+  }
+  add('((?:Added|Changed|Deleted) the bundle “.+)', function (m) { return bundleLine(m[1]); });
+  add('Bundles: (.+)', function (m) { var v = bundleLine(m[1]); return v ? 'Ikatan: ' + v : null; });
+  add('Bundles changed: (.+)', function (m) { return 'Ikatan diubah: ' + m[1]; });
+  add('Bundle changes undone: (.+)', function (m) { return 'Perubahan ikatan dibuat asal: ' + m[1]; });
+  add('The bundles of “(.+)” go back to how they were before this answer\\. The documents stay in the case folder\\.', function (m) {
+    return 'Ikatan bagi “' + m[1] + '” kembali seperti sebelum jawapan ini. Dokumen kekal dalam folder kes.';
+  });
+  add('The bundles of “(.+)” have been changed since this answer, so the answer’s changes cannot be undone in one go\\. Change the bundles on the Case screen instead\\.', function (m) {
+    return 'Ikatan bagi “' + m[1] + '” telah diubah selepas jawapan ini, jadi perubahan jawapan ini tidak boleh dibuat asal sekali gus. Ubah ikatan di skrin Kes.';
+  });
   /* One line of what the assistant changed in the firm's templates. */
   var TPL_WORDS = [[/\bdescription\b/g, 'keterangan'], [/type of matter/g, 'jenis perkara'], [/\bside\b/g, 'pihak'], [/\brole\b/g, 'peranan'], [/\bname\b/g, 'nama'],
     [/made not active/g, 'dinyahaktifkan'], [/made active/g, 'diaktifkan'], [/all steps replaced/g, 'semua langkah diganti'], [/\((\d+) steps?\)/g, '($1 langkah)']];

@@ -527,6 +527,43 @@
     'Keep chat history for', 'Simpan sejarah chat selama',
     'Until someone deletes it', 'Sehingga seseorang memadamnya',
     'A chat older than this, counted from its last question, is deleted for good.', 'Chat yang lebih lama daripada ini, dikira dari soalan terakhirnya, dipadam selama-lamanya.',
+    /* Settings, AI: the check of the law library against the publishers */
+    'Law library updates', 'Kemas kini pustaka undang-undang',
+    'Checks every law in the library against the official website its text was taken from.', 'Menyemak setiap undang-undang dalam pustaka dengan laman web rasmi tempat teksnya diambil.',
+    'Automatic check', 'Semakan automatik',
+    'Every month', 'Setiap bulan',
+    'Every week', 'Setiap minggu',
+    'Runs by itself on the server. It needs the server’s scheduler.', 'Berjalan sendiri di pelayan. Ia memerlukan penjadual pelayan.',
+    'What the check does', 'Apa yang dibuat oleh semakan ini',
+    'It asks each publisher whether the file a law’s text was taken from is still the one it publishes. A law found changed is marked, and the assistant says so when it cites that law. The check does not rewrite a text: new texts arrive with an update of the application.',
+      'Ia bertanya kepada setiap penerbit sama ada fail tempat teks sesuatu undang-undang diambil masih fail yang diterbitkannya. Undang-undang yang didapati berubah ditanda, dan pembantu memaklumkannya apabila memetik undang-undang itu. Semakan ini tidak menulis semula teks: teks baharu tiba bersama kemas kini aplikasi.',
+    'Check for updates', 'Semak kemas kini',
+    'How far the check has got', 'Sejauh mana semakan sudah berjalan',
+    'Putting the new law texts into the library. This takes a minute or two.', 'Sedang memasukkan teks undang-undang baharu ke dalam pustaka. Ini mengambil masa seminit dua.',
+    'Law changed at the publisher', 'Undang-undang yang berubah di laman penerbit',
+    'What the check found', 'Apa yang ditemui semakan',
+    'Publisher’s website', 'Laman web penerbit',
+    'Changed at the publisher', 'Berubah di laman penerbit',
+    'Clear the mark', 'Padam tanda',
+    'Do this once you have compared the library’s text with the publisher’s and it is still right. The assistant stops saying that this text may be out of date, and later checks compare with the publisher’s file as it is now.',
+      'Lakukan ini selepas anda membandingkan teks pustaka dengan teks penerbit dan ia masih betul. Pembantu berhenti memaklumkan bahawa teks ini mungkin sudah lapuk, dan semakan seterusnya membandingkan dengan fail penerbit seperti keadaannya sekarang.',
+    'The mark could not be cleared. Check the connection, then try again.', 'Tanda itu tidak dapat dipadam. Semak sambungan, kemudian cuba lagi.',
+    'This law is not marked as changed.', 'Undang-undang ini tidak ditanda sebagai berubah.',
+    'The file this text was taken from is no longer on the publisher’s website, so this text cannot be checked.', 'Fail tempat teks ini diambil tidak lagi ada di laman web penerbit, jadi teks ini tidak dapat disemak.',
+    'The law library has been checked: no law has changed at the publisher.', 'Pustaka undang-undang telah disemak: tiada undang-undang yang berubah di laman penerbit.',
+    'The check has been stopped. What it found so far is kept.', 'Semakan telah dihentikan. Apa yang ditemui setakat ini disimpan.',
+    'The check could not be started. Check the connection, then try again.', 'Semakan tidak dapat dimulakan. Semak sambungan, kemudian cuba lagi.',
+    'The state of the check could not be read. Check the connection, then open this tab again.', 'Keadaan semakan tidak dapat dibaca. Semak sambungan, kemudian buka tab ini semula.',
+    'The new law texts could not be put into the library. Try again, or run “php artisan laws:import” on the server.', 'Teks undang-undang baharu tidak dapat dimasukkan ke dalam pustaka. Cuba lagi, atau jalankan “php artisan laws:import” di pelayan.',
+    'The law library is being checked. Open Settings to see how far it has got.', 'Pustaka undang-undang sedang disemak. Buka Tetapan untuk melihat kemajuannya.',
+    'The law library is empty. Update the library first.', 'Pustaka undang-undang kosong. Kemas kini pustaka dahulu.',
+    /* What a check found, as the server words it */
+    'No address at the publisher is recorded for this text, so it is not checked automatically.', 'Tiada alamat di laman penerbit direkodkan untuk teks ini, jadi ia tidak disemak secara automatik.',
+    'Sarawak LawNet no longer lists the file this text was taken from. It may have published a new text.', 'Sarawak LawNet tidak lagi menyenaraikan fail tempat teks ini diambil. Ia mungkin telah menerbitkan teks baharu.',
+    'The publisher’s website did not answer.', 'Laman web penerbit tidak menjawab.',
+    'The publisher’s page for this law links no file now.', 'Halaman penerbit untuk undang-undang ini tidak lagi memautkan sebarang fail.',
+    'The file this text was taken from is no longer at its address on the publisher’s website. It may have published a new text.', 'Fail tempat teks ini diambil tidak lagi berada di alamatnya di laman web penerbit. Ia mungkin telah menerbitkan teks baharu.',
+    'The publisher’s website gives neither the size nor the date of the file, so nothing can be compared.', 'Laman web penerbit tidak memberikan saiz mahupun tarikh fail itu, jadi tiada apa yang boleh dibandingkan.',
     'Last backup', 'Sandaran terakhir',
     'Checking.', 'Sedang menyemak.',
     'Back up now', 'Buat sandaran sekarang',
@@ -1471,6 +1508,36 @@
     return 'Kira-kira US$' + m[1] + (m[2] || '') + ' untuk ' + m[3] + ' jawapan' + (m[4] ? ', daripada had RM ' + m[4] : m[5] ? '. Had tidak dikira sehingga kadar diberikan' : '') +
       '. Anggaran berdasarkan harga senarai: bil sebenar ada di Claude Console.';
   });
+  /* The check of the law library against the publishers */
+  function lawsWaiting(s) {
+    var m = /^ (\d+) new law texts? came with the application and (?:is|are) not in the library yet: Check for updates puts (?:it|them) in\.$/.exec(s || '');
+    return !s ? '' : m ? ' ' + m[1] + ' teks undang-undang baharu tiba bersama aplikasi dan belum ada dalam pustaka: Semak kemas kini akan memasukkannya.' : null;
+  }
+  add('Last check: ' + DAYW + ', ' + TIME + '\\. (\\d+) unchanged, (\\d+) changed at the publisher, (\\d+) could not be checked\\.( .+)?', function (m) {
+    var tail = lawsWaiting(m[6]);
+    return tail === null ? null : 'Semakan terakhir: ' + day(m[1]) + ', ' + m[2] + '. ' + m[3] + ' tidak berubah, ' + m[4] + ' berubah di laman penerbit, ' + m[5] + ' tidak dapat disemak.' + tail;
+  });
+  add('Not checked yet\\.( .+)', function (m) { var tail = lawsWaiting(m[1]); return tail === null ? null : 'Belum disemak.' + tail; });
+  add('Checking: (\\d+) of (\\d+) laws?\\. Started by (.+)\\.', function (m) { return 'Sedang menyemak: ' + m[1] + ' daripada ' + m[2] + ' undang-undang. Dimulakan oleh ' + m[3] + '.'; });
+  add('Checking: (\\d+) of (\\d+) laws?\\. Started automatically\\.', function (m) { return 'Sedang menyemak: ' + m[1] + ' daripada ' + m[2] + ' undang-undang. Dimulakan secara automatik.'; });
+  add('(?:About (a minute|\\d+ minutes) left\\. )?The publishers’ websites are asked slowly, as they request\\. You can carry on with other work: the check goes on, and the side bar shows how far it has got\\.', function (m) {
+    return (m[1] ? 'Kira-kira ' + (m[1] === 'a minute' ? 'seminit' : m[1].replace(' minutes', ' minit')) + ' lagi. ' : '') +
+      'Laman web penerbit ditanya secara perlahan, seperti yang dimintanya. Anda boleh meneruskan kerja lain: semakan terus berjalan, dan bar sisi menunjukkan kemajuannya.';
+  });
+  add('Law check (\\d+)%', function (m) { return 'Semakan ' + m[1] + '%'; });
+  add('The law library has been checked: (\\d+) laws? changed at the publisher\\. Settings, AI lists them\\.', function (m) { return 'Pustaka undang-undang telah disemak: ' + m[1] + ' undang-undang berubah di laman penerbit. Tetapan, AI menyenaraikannya.'; });
+  add('Checked against the publisher’s website on ' + DATE + ': the file this text was taken from is still the one published\\.', function (m) { return 'Disemak dengan laman web penerbit pada ' + date(m[1]) + ': fail tempat teks ini diambil masih fail yang diterbitkan.'; });
+  add('The publisher’s page for this law now links another file, “(.+)”\\. It may have published a new text\\.', function (m) { return 'Halaman penerbit untuk undang-undang ini kini memautkan fail lain, “' + m[1] + '”. Ia mungkin telah menerbitkan teks baharu.'; });
+  add('The publisher’s website answered with an error \\(HTTP (\\d+)\\)\\.', function (m) { return 'Laman web penerbit menjawab dengan ralat (HTTP ' + m[1] + ').'; });
+  add('The file on the publisher’s website is not the one this text was taken from: it is ([\\d,]+) bytes now and was ([\\d,]+)\\.(?: The publisher dates it (.+)\\.)?', function (m) {
+    return 'Fail di laman web penerbit bukan fail tempat teks ini diambil: saiznya kini ' + m[1] + ' bait, dahulu ' + m[2] + '.' + (m[3] ? ' Penerbit menarikhkannya ' + m[3] + '.' : '');
+  });
+  add('The publisher’s website now gives another date for the file this text was taken from, (.+), so the file may have been replaced\\.', function (m) { return 'Laman web penerbit kini memberikan tarikh lain bagi fail tempat teks ini diambil, ' + m[1] + ', jadi fail itu mungkin telah diganti.'; });
+  add('The library keeps its text of (?:this law|these laws) until a new one arrives with an update of the application\\. Until then the assistant says the text may be out of date\\. Clear a mark once you have compared the library’s text with the publisher’s and it is still right\\.', function () {
+    return 'Pustaka mengekalkan teks undang-undang ini sehingga teks baharu tiba bersama kemas kini aplikasi. Sehingga itu, pembantu memaklumkan bahawa teks itu mungkin sudah lapuk. Padam tanda selepas anda membandingkan teks pustaka dengan teks penerbit dan ia masih betul.';
+  });
+  add('Clear the mark on “(.+)”\\?', function (m) { return 'Padam tanda pada “' + m[1] + '”?'; });
+  add('The mark on “(.+)” is cleared\\.', function (m) { return 'Tanda pada “' + m[1] + '” telah dipadam.'; });
   add(DAYW + ', ' + TIME + '\\. ' + SIZE + ', started by (.+)\\.', function (m) { return day(m[1]) + ', ' + m[2] + '. ' + m[3] + ', dimulakan oleh ' + (STARTER[m[4]] || m[4]) + '.'; });
   add(SIZE + ' in (\\d+) files?(?:\\. ' + SIZE + ' free on the server[’\']s disk)?\\.', function (m) { return m[1] + ' dalam ' + m[2] + ' fail' + (m[3] ? '. ' + m[3] + ' kosong pada cakera pelayan' : '') + '.'; });
   add('Use at least (\\d+) characters\\. A few unrelated words are easier to remember than symbols\\.', function (m) {

@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\ActivityLog;
 use App\Models\Law;
 use App\Models\LawSection;
+use App\Support\LawCheck;
 use App\Support\LawLibrary;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -73,5 +74,58 @@ class LawController extends Controller
         ActivityLog::record('Settings', 'Updated the law library', $count['added'].' added, '.$count['updated'].' updated, '.$count['removed'].' removed', $request->user());
 
         return response()->json(['count' => $count, 'laws' => Law::orderBy('title')->orderBy('id')->get()->map->summary()]);
+    }
+
+    /**
+     * How far the check of the library against the publishers has got, and what the last one found.
+     */
+    public function check(): JsonResponse
+    {
+        return response()->json(LawCheck::progress());
+    }
+
+    /**
+     * Starts a check of every law against its publisher's website. It carries on in the background.
+     */
+    public function checkStart(Request $request): JsonResponse
+    {
+        abort_unless(LawLibrary::any(), 422, 'The law library is empty. Update the library first.');
+
+        if (! LawCheck::running()) {
+            ActivityLog::record('Settings', 'Started a check of the law library against the publishers', '', $request->user());
+        }
+        LawCheck::start($request->user());
+
+        return response()->json(LawCheck::step(0));
+    }
+
+    /**
+     * Does the next piece of a check that is under way. The screen calls this while it is open, so the check
+     * moves on even where the server's scheduler is not set up.
+     */
+    public function checkStep(): JsonResponse
+    {
+        return response()->json(LawCheck::step(0));
+    }
+
+    public function checkStop(Request $request): JsonResponse
+    {
+        if (LawCheck::running()) {
+            ActivityLog::record('Settings', 'Stopped the check of the law library', '', $request->user());
+        }
+
+        return response()->json(LawCheck::stop());
+    }
+
+    /**
+     * Clears the mark on a law the check found changed, once someone has compared its text with the publisher's.
+     */
+    public function checkClear(Request $request, Law $law): JsonResponse
+    {
+        abort_unless($law->check_state === 'changed', 422, 'This law is not marked as changed.');
+        LawCheck::clear($law);
+        ActivityLog::record('Settings', 'Cleared the mark on a law the check found changed', $law->label(), $request->user());
+
+        return response()->json(LawCheck::progress());
     }
 }

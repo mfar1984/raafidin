@@ -1575,7 +1575,7 @@
     if (lawFind.hits) return html + hitsHtml(lawFind.hits);
     return html + '<table class="tbl band" id="law-table"><thead><tr><th>Law</th><th class="opt">Place</th><th class="opt">Provisions</th><th>Text as at</th></tr></thead><tbody>' +
       shown.map(l => '<tr data-name="' + esc((l.title + ' ' + l.number).toLowerCase()) + '"><td class="main"><button type="button" class="link" data-m="law" data-id="' + esc(l.slug) + '">' + esc(l.title) + '</button><span class="row-sub">' + esc(l.number || l.kind) + '</span></td>' +
-        '<td class="tight opt">' + esc(l.place) + '</td><td class="tight opt">' + l.pieces + '</td><td class="tight">' + esc(asAtText(l)) + '</td></tr>').join('') +
+        '<td class="tight opt">' + esc(l.place) + '</td><td class="tight opt">' + l.pieces + '</td><td class="tight">' + esc(asAtText(l)) + (l.check === 'changed' ? '<span class="tag warn" title="' + esc(l.checkNote || '') + '">Changed at the publisher</span>' : '') + '</td></tr>').join('') +
       '</tbody></table><p class="empty" id="law-none" hidden>No law in the library has this name. Press Search the text to look for the words inside the laws.</p>';
   }
   /* Typing narrows the list of laws by name, without redrawing it. */
@@ -1615,6 +1615,8 @@
       '<div><dt>Text as at</dt><dd>' + esc(asAtText(l)) + '</dd></div><div><dt>Provisions</dt><dd>' + l.provisions.length + '</dd></div></dl>' +
       '<p class="kb-hint">' + esc('Copied from ' + l.source + (l.fetched ? ' on ' + dayText(l.fetched) : '') + '.' + (l.edition ? ' ' + l.edition + '.' : '')) + '</p>' +
       '<p class="kb-hint">A copy for reference, not the Gazette text. Amendments made after the date above are not in it.</p>' +
+      (l.check === 'changed' ? '<p class="kb-hint"><span class="tag warn" style="margin-left:0">Changed at the publisher</span> ' + esc(l.checkNote || '') + '</p>'
+        : l.check === 'same' && l.checked ? '<p class="kb-hint">' + esc('Checked against the publisher’s website on ' + fmtDate(new Date(l.checked)) + ': the file this text was taken from is still the one published.') + '</p>' : '') +
       '<form class="law-find" id="law-find"><input type="search" id="law-q" value="' + esc(lawFind.q) + '" placeholder="Search the text of this law" aria-label="Search the text of this law">' +
       '<button type="submit" class="btn-solid"' + (lawFind.busy ? ' disabled' : '') + '>Search the text</button>' +
       (l.hits ? '<button type="button" class="btn tall" data-m="find-clear">Show all provisions</button>' : '') + '</form>';
@@ -3319,6 +3321,7 @@
   async function loadState() {
     if (!canManage) return;
     try { fillState(await getJson('/settings/state')); } catch (err) { /* the tabs keep "Checking." */ }
+    readLawCheck();
   }
   function fillState(st) {
     if (!st) return;
@@ -3342,6 +3345,88 @@
     $('#s-meter i').style.width = pct + '%';
     $('#s-meter').setAttribute('aria-label', pct + ' percent of the disk is used by the firm’s files');
   }
+  /* ---------- The check of the law library against the publishers ----------
+     It runs on the server, in small steps. This screen shows how far it has got and, while the app is open,
+     asks the server for the next step; the server's scheduler does the same when nobody has the app open. */
+  let lawCheck = null, lawCheckTimer = 0, lawCheckBusy = false;
+  const aboutMinutes = sec => sec < 90 ? 'about a minute' : 'about ' + Math.round(sec / 60) + ' minutes';
+  function paintLawCheck() {
+    const c = lawCheck; if (!c || !canManage) return;
+    const running = c.status === 'running', pct = running && c.total ? Math.round(c.done / c.total * 100) : 0;
+    const rail = $('#rail-law');
+    rail.hidden = !running;
+    $('#rail-law-arc').setAttribute('stroke-dasharray', (56.5 * pct / 100).toFixed(1) + ' 57');
+    $('#rail-law-text').textContent = 'Law check ' + pct + '%';
+    const last = c.last, state = $('#s-law-state');
+    if (lawCheckBusy === 'import') state.textContent = 'Putting the new law texts into the library. This takes a minute or two.';
+    else if (running) state.textContent = 'Checking: ' + c.done + ' of ' + plural(c.total, 'law') + '.' + (c.by ? ' Started by ' + c.by + '.' : ' Started automatically.');
+    else state.textContent = (last ? 'Last check: ' + relDay(new Date(last.at)) + ', ' + clock(new Date(last.at)) + '. ' + last.same + ' unchanged, ' + last.changed + ' changed at the publisher, ' + last.unknown + ' could not be checked.'
+        : 'Not checked yet.') +
+      (c.waiting ? ' ' + plural(c.waiting, 'new law text') + ' came with the application and ' + (c.waiting === 1 ? 'is' : 'are') + ' not in the library yet: Check for updates puts ' + (c.waiting === 1 ? 'it' : 'them') + ' in.' : '');
+    $('#s-law-check').hidden = running; $('#s-law-check').disabled = !!lawCheckBusy;
+    $('#s-law-stop').hidden = !running;
+    $('#s-law-run').hidden = !running;
+    $('#s-law-meter i').style.width = pct + '%';
+    $('#s-law-meter').setAttribute('aria-valuenow', pct);
+    $('#s-law-eta').textContent = running ? (c.eta ? aboutMinutes(c.eta).replace(/^a/, 'A') + ' left. ' : '') +
+      'The publishers’ websites are asked slowly, as they request. You can carry on with other work: the check goes on, and the side bar shows how far it has got.' : '';
+    const box = $('#s-law-changed');
+    box.hidden = !c.changed.length;
+    box.innerHTML = !c.changed.length ? '' :
+      '<table class="tbl band slim"><thead><tr><th>Law changed at the publisher</th><th>What the check found</th><th></th></tr></thead><tbody>' +
+      c.changed.map(l => '<tr><td>' + esc(l.label) + '</td><td>' + esc(l.note || '') +
+        (l.page ? '<span class="row-sub"><a href="' + esc(l.page) + '" target="_blank" rel="noopener noreferrer">Publisher’s website</a></span>' : '') + '</td>' +
+        '<td class="tight"><button type="button" class="btn" data-clear="' + esc(l.slug) + '" data-label="' + esc(l.label) + '">Clear the mark</button></td></tr>').join('') + '</tbody></table>' +
+      '<p class="help">The library keeps its text of ' + (c.changed.length === 1 ? 'this law' : 'these laws') + ' until a new one arrives with an update of the application. Until then the assistant says the text may be out of date. Clear a mark once you have compared the library’s text with the publisher’s and it is still right.</p>';
+  }
+  function takeLawCheck(c) {
+    const was = lawCheck && lawCheck.status === 'running';
+    lawCheck = c; paintLawCheck();
+    clearTimeout(lawCheckTimer);
+    if (c.status === 'running') lawCheckTimer = setTimeout(stepLawCheck, 2500);
+    else if (was && c.last) {
+      toast(c.last.changed ? 'The law library has been checked: ' + plural(c.last.changed, 'law') + ' changed at the publisher. Settings, AI lists them.' : 'The law library has been checked: no law has changed at the publisher.');
+      lawOpen = null;
+      if (laws) loadLaws(true);
+    }
+  }
+  async function readLawCheck() {
+    if (!canManage || (lawCheck && lawCheck.status === 'running')) return;
+    try { takeLawCheck(await getJson('/laws-check')); } catch (err) { if (!lawCheck) $('#s-law-state').textContent = 'The state of the check could not be read. Check the connection, then open this tab again.'; }
+  }
+  async function stepLawCheck() {
+    const r = await callJson('POST', '/laws-check/step', {});
+    if (r.ok) takeLawCheck(r.data); else lawCheckTimer = setTimeout(stepLawCheck, 8000);
+  }
+  $('#s-law-check').addEventListener('click', async () => {
+    if (lawCheckBusy) return;
+    if (lawCheck && lawCheck.waiting) {
+      lawCheckBusy = 'import'; paintLawCheck();
+      const got = await callJson('POST', '/laws/import', {});
+      lawCheckBusy = false;
+      if (!got.ok) { paintLawCheck(); toast(firstError(got, 'The new law texts could not be put into the library. Try again, or run “php artisan laws:import” on the server.')); return; }
+      laws = got.data.laws; lawFiles = Math.max(lawFiles, laws.length);
+    }
+    lawCheckBusy = 'start'; paintLawCheck();
+    const r = await callJson('POST', '/laws-check', {});
+    lawCheckBusy = false;
+    if (r.ok) takeLawCheck(r.data); else { paintLawCheck(); toast(firstError(r, 'The check could not be started. Check the connection, then try again.')); }
+  });
+  $('#s-law-stop').addEventListener('click', async () => {
+    const r = await callJson('POST', '/laws-check/stop', {});
+    if (r.ok) { lawCheck = null; takeLawCheck(r.data); toast('The check has been stopped. What it found so far is kept.'); }
+  });
+  $('#s-law-changed').addEventListener('click', e => {
+    const btn = e.target.closest('[data-clear]'); if (!btn) return;
+    askConfirm('Clear the mark on “' + btn.dataset.label + '”?', 'Do this once you have compared the library’s text with the publisher’s and it is still right. The assistant stops saying that this text may be out of date, and later checks compare with the publisher’s file as it is now.', async () => {
+      const r = await callJson('POST', '/laws-check/clear/' + encodeURIComponent(btn.dataset.clear), {});
+      if (!r.ok) { toast(firstError(r, 'The mark could not be cleared. Check the connection, then try again.')); return; }
+      takeLawCheck(r.data); lawOpen = null; if (laws) loadLaws(true);
+      toast('The mark on “' + btn.dataset.label + '” is cleared.');
+    }, 'Clear the mark');
+  });
+  $('#rail-law').addEventListener('click', () => { $('.rail button[data-view="settings"]').click(); selectTab($('#tab-ai')); });
+  if (canManage) readLawCheck();
   $('#s-backupnow').addEventListener('click', async e => {
     const btn = e.currentTarget;
     btn.disabled = true; $('#s-lastbackup').textContent = 'Backing up. With many files this takes a minute or two.';

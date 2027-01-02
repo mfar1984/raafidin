@@ -90,6 +90,11 @@ Route::middleware(['auth', 'role:active'])->group(function () {
         Route::get('/settings/log/download', [SettingsController::class, 'logDownload']);
         Route::post('/settings/backup', [SettingsController::class, 'backup']);
         Route::post('/laws/import', [LawController::class, 'import']);
+        Route::get('/laws-check', [LawController::class, 'check']);
+        Route::post('/laws-check', [LawController::class, 'checkStart']);
+        Route::post('/laws-check/step', [LawController::class, 'checkStep']);
+        Route::post('/laws-check/stop', [LawController::class, 'checkStop']);
+        Route::post('/laws-check/clear/{law:slug}', [LawController::class, 'checkClear']);
         Route::post('/guides', [GuideController::class, 'store']);
         Route::put('/guides/{guide}', [GuideController::class, 'update'])->whereNumber('guide');
         Route::delete('/guides/{guide}', [GuideController::class, 'destroy'])->whereNumber('guide');

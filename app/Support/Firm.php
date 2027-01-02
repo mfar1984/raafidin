@@ -50,6 +50,8 @@ class Firm
                 'library' => true, 'casenotes' => true, 'guides' => true, 'casebank' => true,
                 // Off: a case folder's files all go to the assistant. On: it gets their descriptions and opens the ones a question needs.
                 'lean' => false,
+                // How often the law library is checked against the publishers' websites: off, week or month.
+                'lawcheck' => 'month',
             ],
         ];
     }
@@ -86,6 +88,7 @@ class Firm
                 'anslang' => $one('same', 'en', 'ms'), 'courtlang' => $one('both', 'ms', 'en'),
                 'rules' => $text(4000), 'note' => $text(300), 'archive' => ['required', 'numeric', 'min:1', 'max:900'],
                 'library' => ['sometimes', 'boolean'], 'casenotes' => ['sometimes', 'boolean'], 'guides' => ['sometimes', 'boolean'], 'casebank' => ['sometimes', 'boolean'], 'lean' => ['sometimes', 'boolean'],
+                'lawcheck' => ['sometimes', Rule::in(['off', 'week', 'month'])],
             ],
         };
     }

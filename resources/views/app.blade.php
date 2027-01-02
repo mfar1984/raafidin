@@ -47,6 +47,10 @@
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h3M11 12h9M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>
     <span>Settings</span>
   </button>
+  <button type="button" class="rail-law" id="rail-law" hidden aria-label="The law library is being checked. Open Settings to see how far it has got.">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><circle cx="12" cy="12" r="9" opacity=".3"/><circle id="rail-law-arc" cx="12" cy="12" r="9" stroke-linecap="round" stroke-dasharray="0 57" transform="rotate(-90 12 12)"/></svg>
+    <span id="rail-law-text">Law check</span>
+  </button>
   <button type="button" class="toggle" id="panel-toggle" aria-label="Show or hide the list of chats" aria-pressed="true">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
   </button>
@@ -324,6 +328,16 @@
             <label class="tg wide"><span><span class="t-name">Drafting guides</span><span class="t-help">Before it drafts a document, the assistant reads the firm’s guide for that kind of document.</span></span><input type="checkbox" class="switch" id="s-guides" data-name="Drafting guides" checked></label>
             <label class="tg wide"><span><span class="t-name">Case bank</span><span class="t-help">Before it cites case law, the assistant searches the firm’s case bank. It adds the cases it relies on from its own knowledge, marked as not checked, for a lawyer to check.</span></span><input type="checkbox" class="switch" id="s-casebank" data-name="Case bank" checked></label>
             <label class="tg wide"><span><span class="t-name">Open case files only when needed</span><span class="t-help">Off: every file of an imported case folder goes to the assistant, which is the most thorough. On: the first chat reads them all and describes each one; later chats get the descriptions and open only the files a question needs, which costs less on large folders.</span></span><input type="checkbox" class="switch" id="s-lean" data-name="Open case files only when needed"></label>
+          </div>
+        </section>
+        <section class="set-sec">
+          <div class="set-head"><h3>Law library updates</h3><p>Checks every law in the library against the official website its text was taken from.</p></div>
+          <div class="set-grid">
+            <div class="f"><label for="s-lawcheck">Automatic check</label><select id="s-lawcheck"><option value="month" selected>Every month</option><option value="week">Every week</option><option value="off">Off</option></select><p class="help">Runs by itself on the server. It needs the server’s scheduler.</p></div>
+            <div class="f"><span class="lbl">What the check does</span><p class="help" style="margin-top:0">It asks each publisher whether the file a law’s text was taken from is still the one it publishes. A law found changed is marked, and the assistant says so when it cites that law. The check does not rewrite a text: new texts arrive with an update of the application.</p></div>
+            <div class="fact-row wide"><span><span class="t-name">Law library</span><span class="t-help" id="s-law-state">Checking.</span></span><span class="kb-actions"><button type="button" class="btn tall" id="s-law-stop" hidden>Stop</button><button type="button" class="btn-solid" id="s-law-check">Check for updates</button></span></div>
+            <div class="wide" id="s-law-run" hidden><div class="meter" id="s-law-meter" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="How far the check has got"><i style="width:0"></i></div><p class="help" id="s-law-eta"></p></div>
+            <div class="wide" id="s-law-changed" hidden></div>
           </div>
         </section>
         <section class="set-sec">

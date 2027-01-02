@@ -9,12 +9,12 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 /**
  * One law in the firm's law library: an Act, an Ordinance, an Enactment, the Constitution, rules of court.
  */
-#[Fillable(['slug', 'title', 'number', 'kind', 'place', 'unit', 'as_at', 'as_at_text', 'edition', 'source', 'source_file', 'fetched_on', 'pieces', 'mark'])]
+#[Fillable(['slug', 'title', 'number', 'kind', 'place', 'unit', 'as_at', 'as_at_text', 'edition', 'source', 'source_file', 'fetched_on', 'pieces', 'mark', 'check_state', 'check_note', 'checked_at', 'check_seen', 'check_base'])]
 class Law extends Model
 {
     protected function casts(): array
     {
-        return ['as_at' => 'date', 'fetched_on' => 'date'];
+        return ['as_at' => 'date', 'fetched_on' => 'date', 'checked_at' => 'datetime', 'check_seen' => 'array', 'check_base' => 'array'];
     }
 
     public function sections(): HasMany
@@ -38,7 +38,8 @@ class Law extends Model
      */
     public function asAt(): string
     {
-        return $this->as_at ? 'text as at '.$this->day() : 'the source gives no date for the text';
+        return ($this->as_at ? 'text as at '.$this->day() : 'the source gives no date for the text')
+            .($this->check_state === 'changed' ? '; a check found that the publisher’s file for this law has changed since this text was taken, so this text may be out of date: say so, and have the current text checked at the publisher' : '');
     }
 
     /**
@@ -67,6 +68,10 @@ class Law extends Model
             'source' => $this->source,
             'fetched' => $this->fetched_on?->toDateString(),
             'pieces' => $this->pieces,
+            // What the last check against the publisher's website found: same, changed or unknown. Null: never checked.
+            'check' => $this->check_state,
+            'checkNote' => $this->check_note,
+            'checked' => $this->checked_at?->toIso8601String(),
         ];
     }
 }

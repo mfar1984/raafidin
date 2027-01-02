@@ -90,6 +90,8 @@ class LawLibrary
                     'fetched_on' => $data['fetched_on'] ?? null,
                     'pieces' => count($data['sections']),
                     'mark' => $mark,
+                    // A new text has not been checked against the publisher yet.
+                    'check_state' => null, 'check_note' => null, 'checked_at' => null, 'check_seen' => null, 'check_base' => null,
                 ]);
 
                 LawSection::where('law_id', $law->id)->delete();

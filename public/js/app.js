@@ -329,9 +329,56 @@
     if (text.slice(last).trim()) out.parts.push({ text: text.slice(last) });
     return out;
   }
-  function noteEl(src, n) {
+  /* Which provision read in the law library a source line cites: the law by its title, the provision by its number,
+     so that "section 7" is not taken for section 74 or 7A. */
+  function lawOfCite(cite, reads) {
+    /* The library names a law with its number in brackets at the end, "Contracts Act 1950 (Act 136)"; a source leaves that out. */
+    const bare = name => {
+      let t = String(name || '').trim().toLowerCase(), depth = 0;
+      if (t.endsWith(')')) for (let i = t.length - 1; i >= 0; i--) {
+        if (t[i] === ')') depth++; else if (t[i] === '(' && --depth === 0) { t = t.slice(0, i).trim(); break; }
+      }
+      return t;
+    };
+    const low = cite.toLowerCase(), named = (reads || []).filter(r => bare(r.title) && low.includes(bare(r.title)));
+    /* A source that says it is from the law library but words the title its own way is matched by the number alone,
+       where the answer read one law only. */
+    const one = !named.length && low.includes('(law library') && new Set((reads || []).map(r => r.law)).size === 1;
+    let best = null;
+    (named.length ? named : one ? reads : []).forEach(r => {
+      const full = String(r.title || '').toLowerCase(), short = bare(r.title);
+      const at = !named.length ? Math.max(0, low.indexOf(',')) : low.includes(full) ? low.indexOf(full) + full.length : low.indexOf(short) + short.length;
+      const rest = low.slice(at).split('(law library')[0];
+      /* A long Schedule is kept in parts; a source names the Schedule, not the part. */
+      const parts = String(r.number).toLowerCase().replace(/\s*\(part \d+\)$/, '').match(/[a-z]+|\d+[a-z]*/g) || [];
+      if (!parts.length) return;
+      const re = new RegExp('(?<![0-9])' + parts.map(x => x === 'o' ? '(?:o|order|aturan)' : x === 'r' ? '(?:r|rule|kaedah)' : x).join('[\\s.,()]*') + '(?![0-9]|[a-z](?![a-z]))');
+      const m = re.exec(rest);
+      if (m && (!best || m.index < best.at)) best = { at: m.index, law: r.law, n: r.number };
+    });
+    return best;
+  }
+  /* Which file of this chat, or of a case folder imported into it, a source line names, and the page it gives. */
+  function fileOfCite(cite) {
+    if (!current) return null;
+    const low = cite.toLowerCase(), pool = chatFiles(current).map(f => ({ id: f.a.id, name: f.a.name }));
+    current.turns.concat(...(current.archive || []).map(part => part.turns)).forEach(t => (t.used || []).forEach(u => {
+      const c = u.type === 'folder' ? cases.find(x => x.id === u.caseId) : null;
+      if (c) c.files.forEach(f => { if (f.id) pool.push({ id: f.id, name: f.name }); });
+    }));
+    const hit = pool.filter(f => f.name && low.includes(f.name.toLowerCase())).sort((x, y) => y.name.length - x.name.length)[0];
+    if (!hit) return null;
+    const page = /(?:page|p\.|halaman|muka surat|m\/s)\s*(\d+)/i.exec(cite);
+    return '/chats/files/' + hit.id + (page && /\.pdf$/i.test(hit.name) ? '#page=' + page[1] : '');
+  }
+  /* A source beside the answer. One that cites a provision read in the law library opens that provision;
+     one that cites a file opens the file, at the page where the source gives one. */
+  function noteEl(src, n, t) {
     const note = el('div', 'note'); note.dataset.n = n; note.tabIndex = 0;
-    note.innerHTML = '<span class="num">' + esc(n) + '</span><div><p class="cite">' + esc(src.cite) + '</p>' + (src.kind ? '<p class="kind' + (src.kind === 'Your file' ? ' yours' : '') + '">' + esc(src.kind) + '</p>' : '') + '</div>' +
+    const law = lawOfCite(src.cite, t && t.library), file = !law && src.kind === 'Your file' ? fileOfCite(src.cite) : null;
+    const cite = law ? '<button type="button" class="cite-link" data-lawref="' + esc(law.law) + '" data-n="' + esc(law.n) + '" title="Open this provision">' + esc(src.cite) + '</button>'
+      : file ? '<a class="cite-link" href="' + esc(file) + '" target="_blank" rel="noopener" title="Open this file">' + esc(src.cite) + '</a>' : esc(src.cite);
+    note.innerHTML = '<span class="num">' + esc(n) + '</span><div><p class="cite">' + cite + '</p>' + (src.kind ? '<p class="kind' + (src.kind === 'Your file' ? ' yours' : '') + '">' + esc(src.kind) + '</p>' : '') + '</div>' +
       (src.sum ? '<div class="more"><p class="sum">' + esc(src.sum) + '</p></div>' : '');
     return note;
   }
@@ -353,7 +400,7 @@
         $$('.ref', blk).forEach(r => {
           const n = r.dataset.n;
           if (shown[n] || !a.sources[n]) return;
-          shown[n] = true; notes.append(noteEl(a.sources[n], n));
+          shown[n] = true; notes.append(noteEl(a.sources[n], n, t));
         });
         if (notes.children.length) notes.setAttribute('aria-label', 'Sources for this paragraph');
         blk.append(notes);
@@ -362,7 +409,7 @@
     const unused = Object.keys(a.sources).filter(n => !shown[n]);
     if (unused.length && !live) {
       const blk = block('<p class="src-more">Also relied on:</p>'), notes = el('aside', 'notes');
-      unused.forEach(n => notes.append(noteEl(a.sources[n], n)));
+      unused.forEach(n => notes.append(noteEl(a.sources[n], n, t)));
       blk.append(notes);
     }
     if (live) return a;

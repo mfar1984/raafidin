@@ -1177,3 +1177,7 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; color:
   .home-page { --text: clamp(30rem, 42cqi, 48rem); --margin: clamp(19rem, 28cqi, 30rem); --gap: clamp(2rem, 6cqi, 6rem); grid-template-columns: minmax(0, var(--text)) var(--margin); align-items: start; }
   .home-side { margin-top: .4rem; }
 }
+
+/* A source beside an answer that opens what it cites: a provision in the law library, or a file */
+.note .cite-link { display: inline; padding: 0; border: 0; background: none; font: inherit; font-weight: 600; color: var(--ink); text-align: left; text-decoration: underline; text-decoration-color: #ABABAB; text-underline-offset: 3px; cursor: pointer; }
+.note .cite-link:hover { text-decoration-color: var(--ink); }

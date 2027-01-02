@@ -464,6 +464,8 @@
     'No case is registered yet. Register one under Case, and its next step and deadline appear here.', 'Belum ada kes didaftarkan. Daftarkan satu di bawah Kes, dan langkah seterusnya serta tarikh akhirnya akan muncul di sini.',
     'No workflow chosen yet', 'Aliran kerja belum dipilih',
     'Ask about this case', 'Tanya tentang kes ini',
+    'Open this provision', 'Buka peruntukan ini',
+    'Open this file', 'Buka fail ini',
     'Company information', 'Maklumat firma',
     'Appears on the letters, drafts and messages the assistant writes.', 'Dipaparkan pada surat, draf dan mesej yang ditulis oleh pembantu.',
     'Firm name', 'Nama firma',

@@ -251,15 +251,17 @@ class ChatController extends Controller
         // for example after a step of its workflow was added or marked done.
         $told = implode("\n\n", array_column($history, 'context'));
         $briefs = array_map(fn (LegalCase $case) => $case->brief(), array_values($cases));
-        // With files opened as needed, each folder's closed documents are listed with their descriptions.
-        foreach ($lean ? array_values($cases) : [] as $case) {
-            $briefs[] = self::folderNote($case, $files, $held);
+        // Each folder's documents that are not open in the chat are listed with their file ids, so that the assistant
+        // knows it has not read them and can open one: a document added to the folder after the chat began, one the
+        // lawyer did not tick, or, with files opened as needed, one that has a description.
+        foreach (array_values($cases) as $case) {
+            $briefs[] = self::folderNote($case, $files, $held, $lean);
         }
         // Where only some files of a folder were ticked, the assistant is told which, so that it does not take
-        // the others as read. With files opened as needed it can open the others itself, so nothing is added.
+        // the others as read. With files opened as needed the list above says as much, so nothing is added.
         foreach ($lean ? [] : $chosen as $caseId => $names) {
             $briefs[] = 'Of the case folder "'.$cases[$caseId]->name.'", the lawyer brought only these documents into the chat with this question: '.implode('; ', $names)
-                .'. The other documents of the folder are not in the chat unless an earlier question brought them. Do not answer as if you had read them; where the answer needs one, name it so the lawyer can bring it in.';
+                .'. The other documents of the folder are not open in the chat unless an earlier question brought them. Do not answer as if you had read them; where the answer needs one, open it with open_case_file.';
         }
         $context = implode("\n\n", array_filter($briefs, fn (?string $brief) => $brief !== null && ! str_contains($told, $brief))) ?: null;
 
@@ -292,9 +294,8 @@ class ChatController extends Controller
         if (Firm::get('ai.casenotes')) {
             $sets['notes'] = new NoteTools($cases, $user);
         }
-        if ($cases && $lean) {
-            $sets['files'] = new FileTools($cases, $chat, $question);
-        }
+        // Opening a document of a case folder that is not open in the chat. Offered while the chat holds a case.
+        $sets['files'] = new FileTools($cases, $chat, $question, $lean);
         if (Firm::get('ai.library') && LawLibrary::any()) {
             $sets['library'] = new LawTools;
         }
@@ -440,13 +441,13 @@ class ChatController extends Controller
     }
 
     /**
-     * The documents of a case folder that are not open in the chat, as the assistant is told of them when the
-     * firm has it open case files as needed, and the ones that came in full and still need a description.
+     * The documents of a case folder that are not open in the chat, as the assistant is told of them. Where the
+     * firm has it open case files as needed, also the ones that came in full and still need a description.
      *
      * @param  \Illuminate\Support\Collection<int, ChatFile>  $sent  The files going with this question.
      * @param  \Illuminate\Support\Collection<int, ChatFile>  $held  The files this part of the chat already holds.
      */
-    private static function folderNote(LegalCase $case, $sent, $held): ?string
+    private static function folderNote(LegalCase $case, $sent, $held, bool $lean): ?string
     {
         $closed = [];
         $bare = [];
@@ -456,8 +457,9 @@ class ChatController extends Controller
             $digest = trim((string) $file->digest);
 
             if (! $open) {
-                $closed[] = '[file '.$file->id.'] '.$file->name.' ('.$file->kind.($file->pages ? ', '.$file->pages.' '.($file->pages === 1 ? 'page' : 'pages') : '').'): '.($digest !== '' ? $digest : 'No description yet.');
-            } elseif ($digest === '') {
+                $closed[] = '[file '.$file->id.'] '.$file->name.' ('.$file->kind.($file->pages ? ', '.$file->pages.' '.($file->pages === 1 ? 'page' : 'pages') : '').')'
+                    .($digest !== '' ? ': '.$digest : ($lean ? ': No description yet.' : ''));
+            } elseif ($lean && $digest === '') {
                 $bare[] = '[file '.$file->id.'] '.$file->name;
             }
         }
@@ -467,7 +469,9 @@ class ChatController extends Controller
         }
 
         return 'Case folder "'.$case->name.'" (case id '.$case->id.').'
-            .($closed ? "\nDocuments of this folder that are not open in this chat, each with its description. Open one with open_case_file when the answer needs it:\n".implode("\n", $closed) : '')
+            .($closed ? "\n".($lean
+                ? 'Documents of this folder that are not open in this chat, each with its description. Open one with open_case_file when the answer needs it:'
+                : 'Documents of this folder that are not open in this chat. You have not read them. Open one with open_case_file when the question is about it or the answer needs it:')."\n".implode("\n", $closed) : '')
             .($bare ? "\nDocuments of this folder that are open and have no description yet, for describe_case_files: ".implode('; ', $bare) : '');
     }
 

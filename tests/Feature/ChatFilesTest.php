@@ -150,6 +150,28 @@ class ChatFilesTest extends TestCase
         $this->assertStringNotContainsString('Old words', $text);
     }
 
+    public function test_a_word_file_gives_its_page_header_its_comments_and_its_footer(): void
+    {
+        $body = '<w:document><w:body><w:p><w:r><w:t>We act for the landlord.</w:t></w:r></w:p>'
+            .'<w:p><mc:AlternateContent><mc:Choice><w:txbxContent><w:p><w:r><w:t>WITHOUT PREJUDICE</w:t></w:r></w:p></w:txbxContent></mc:Choice>'
+            .'<mc:Fallback><w:txbxContent><w:p><w:r><w:t>WITHOUT PREJUDICE</w:t></w:r></w:p></w:txbxContent></mc:Fallback></mc:AlternateContent></w:p>'
+            .'</w:body></w:document>';
+        $header = '<w:hdr><w:p><w:r><w:t>Sample &amp; Partners, Advocates</w:t></w:r></w:p><w:p><w:r><w:t>Our ref: SP/123/2026</w:t></w:r></w:p></w:hdr>';
+
+        $id = $this->upload($this->user(), 'Letter.docx', $this->zip([
+            'word/document.xml' => $body,
+            'word/header1.xml' => $header,
+            // The same header kept again for the first page, and one that is only a page number.
+            'word/header2.xml' => $header,
+            'word/footer1.xml' => '<w:ftr><w:p><w:r><w:t>Page </w:t></w:r><w:r><w:t>1</w:t></w:r><w:r><w:t> of </w:t></w:r><w:r><w:t>3</w:t></w:r></w:p></w:ftr>',
+            'word/footer2.xml' => '<w:ftr><w:p><w:r><w:t>Strictly private and confidential</w:t></w:r></w:p></w:ftr>',
+            'word/comments.xml' => '<w:comments><w:comment><w:p><w:r><w:t>Check the rent figure.</w:t></w:r></w:p></w:comment></w:comments>',
+        ]))->assertCreated()->json('id');
+
+        $this->assertSame("Page header:\nSample & Partners, Advocates\nOur ref: SP/123/2026\n\nWe act for the landlord.\nWITHOUT PREJUDICE"
+            ."\n\nComments in the margin:\nCheck the rent figure.\n\nPage footer:\nStrictly private and confidential", $this->sentText($id));
+    }
+
     public function test_an_excel_file_is_read_into_rows_with_dates(): void
     {
         $id = $this->upload($this->user(), 'Payments.xlsx', $this->xlsx())->assertCreated()->json('id');

@@ -9,7 +9,8 @@ use ZipArchive;
  * These are zip files of XML, so no other program is needed.
  *
  * Known limits: paragraph numbers that Word adds by itself are not in the file's
- * text, pictures are skipped, and a formula gives its last saved result.
+ * text, pictures are skipped (a letterhead that is a picture too), and a formula
+ * gives its last saved result.
  */
 class OfficeText
 {
@@ -86,7 +87,13 @@ class OfficeText
 
         $text = self::wordText($body);
 
-        foreach (['word/footnotes.xml' => 'Footnotes', 'word/endnotes.xml' => 'Endnotes'] as $name => $label) {
+        // A letterhead, a reference line or a "without prejudice" mark is often in the page header, not in the body.
+        $headers = self::wordMargins($zip, 'header');
+        if ($headers !== '') {
+            $text = "Page header:\n".$headers."\n\n".$text;
+        }
+
+        foreach (['word/footnotes.xml' => 'Footnotes', 'word/endnotes.xml' => 'Endnotes', 'word/comments.xml' => 'Comments in the margin'] as $name => $label) {
             $notes = self::part($zip, $name);
             $notes = $notes === null ? '' : self::wordText($notes);
 
@@ -95,13 +102,48 @@ class OfficeText
             }
         }
 
+        $footers = self::wordMargins($zip, 'footer');
+        if ($footers !== '') {
+            $text .= "\n\nPage footer:\n".$footers;
+        }
+
         return $text;
+    }
+
+    /**
+     * The text of the page headers or the page footers. A document can keep several (first page, odd, even);
+     * each different one is given once. One that holds only a page number says nothing and is left out.
+     */
+    private static function wordMargins(ZipArchive $zip, string $kind): string
+    {
+        $names = [];
+
+        for ($i = 0; $i < $zip->numFiles; $i++) {
+            if (preg_match('#^word/'.$kind.'(\d+)\.xml$#', (string) $zip->getNameIndex($i), $m)) {
+                $names[(int) $m[1]] = $m[0];
+            }
+        }
+
+        ksort($names);
+        $found = [];
+
+        foreach ($names as $name) {
+            $text = self::wordText((string) self::part($zip, $name));
+
+            if (preg_match('/\pL{2}/u', $text) && ! preg_match('/^(page|halaman|muka surat|m\/s)?[\s\d|\/\-.]*(of|daripada|dari)?[\s\d|\/\-.]*$/iu', $text) && ! in_array($text, $found, true)) {
+                $found[] = $text;
+            }
+        }
+
+        return implode("\n\n", $found);
     }
 
     private static function wordText(string $xml): string
     {
         // Text struck out by Track Changes is not part of the document as it reads now.
         $xml = preg_replace('/<w:del\b[^>]*>.*?<\/w:del>/s', '', $xml);
+        // A text box is stored twice, once for newer and once for older versions of Word.
+        $xml = preg_replace('/<mc:Fallback\b[^>]*>.*?<\/mc:Fallback>/s', '', $xml);
         $xml = preg_replace('/<w:instrText\b[^>]*>.*?<\/w:instrText>/s', '', $xml);
         $xml = preg_replace('/<w:tab\b[^>]*\/>/', "\t", $xml);
         $xml = preg_replace('/<w:(br|cr)\b[^>]*\/>/', "\n", $xml);

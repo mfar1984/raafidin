@@ -9,8 +9,9 @@ use App\Models\LegalCase;
 use Illuminate\Support\Str;
 
 /**
- * For a firm that has the assistant open case files only when a question needs them: lets it open a document
- * of the case folder, and write the short description by which a document is known in later chats.
+ * Lets the assistant open a document of a case folder that is not open in the chat: one added to the folder after
+ * the chat began, or one the lawyer did not bring in. For a firm that has the assistant open case files only when a
+ * question needs them, it also writes the short description by which a document is known in later chats.
  */
 class FileTools implements Tools
 {
@@ -23,8 +24,17 @@ class FileTools implements Tools
     /**
      * @param  array<int, LegalCase>  $cases  The cases of the chat that the person may open, by id.
      * @param  ChatMessage  $question  The question being answered. A file that is opened is kept with it.
+     * @param  bool  $lean  True where the firm has the assistant open case files only when needed: then it also describes them.
      */
-    public function __construct(private array $cases, private Chat $chat, private ChatMessage $question) {}
+    public function __construct(private array $cases, private Chat $chat, private ChatMessage $question, private bool $lean = true) {}
+
+    /**
+     * A case the assistant registered while answering joins the chat.
+     */
+    public function admit(LegalCase $case): void
+    {
+        $this->cases[$case->id] = $case;
+    }
 
     /**
      * @param  callable(array<string, mixed>): void  $listener
@@ -40,12 +50,18 @@ class FileTools implements Tools
             return [];
         }
 
+        $open = [
+            'name' => 'open_case_file',
+            'description' => 'Opens one document of a case folder in this chat: you receive the whole document and it stays open for the later questions of the chat. The case details list the documents of the folder that are not open in this chat, each with a file id; compare_case_files gives the same file ids. You have not read a document that is not open, and its file name does not tell you what it says. Open a document when the lawyer asks you to check or read it, when the answer turns on its wording, its figures or its dates, and when you are asked to draft from it. Open only what the question needs; several documents can be opened in one turn.',
+            'inputSchema' => ['type' => 'object', 'properties' => ['file_id' => ['type' => 'integer', 'description' => 'The file id, from the list of documents that are not open.']], 'required' => ['file_id']],
+        ];
+
+        if (! $this->lean) {
+            return [$open];
+        }
+
         return [
-            [
-                'name' => 'open_case_file',
-                'description' => 'Opens one document of a case folder in this chat: you receive the whole document and it stays open for the later questions of the chat. The case details list the documents that are not open, each with a file id and a description. Open a document when the answer turns on its wording, its figures or its dates, or when you are asked to draft from it; do not answer from a description alone on a point that matters. Open only what the question needs.',
-                'inputSchema' => ['type' => 'object', 'properties' => ['file_id' => ['type' => 'integer', 'description' => 'The file id, from the list of documents that are not open.']], 'required' => ['file_id']],
-            ],
+            $open,
             [
                 'name' => 'describe_case_files',
                 'description' => 'Saves a description of documents in a case folder that have none yet. The case details name them. The description is all that a later chat sees of the document until it opens it, so say what the document is, its date, who made it and to whom, and what it shows or requires: the sums, the dates, the deadlines, the key terms, with the page where you can tell. Three to five sentences each. Describe every document named, in one call.',
@@ -61,9 +77,9 @@ class FileTools implements Tools
     {
         $input = is_array($input) ? $input : [];
 
-        return match ($name) {
-            'open_case_file' => $this->open($input),
-            'describe_case_files' => $this->describe($input),
+        return match (true) {
+            $name === 'open_case_file' => $this->open($input),
+            $name === 'describe_case_files' && $this->lean => $this->describe($input),
             default => ['text' => 'Not done. There is no tool named '.$name.'.', 'error' => true],
         };
     }

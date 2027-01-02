@@ -471,8 +471,47 @@ class MemoryTest extends TestCase
         $this->postJson('/chats/ask', ['text' => 'Understand the case.', 'case_ids' => [$case->id]])->assertOk()->streamedContent();
 
         $this->assertCount(2, $this->seen['messages'][0]['files']);
-        $this->assertNotContains('open_case_file', array_column($this->seen['tools']->definitions(), 'name'));
+        $this->assertStringNotContainsString('not open in this chat', $this->seen['messages'][0]['context']);
+        $this->assertNotContains('describe_case_files', array_column($this->seen['tools']->definitions(), 'name'));
         $this->assertStringNotContainsString('# Opening case files as needed', $this->seen['system']);
+    }
+
+    public function test_a_document_added_to_the_folder_after_the_chat_began_is_listed_and_can_be_opened(): void
+    {
+        $user = User::factory()->create();
+        $case = $this->newCase($user);
+        $this->assistant([]);
+        $this->postJson('/chats/ask', ['text' => 'Understand the case.', 'case_ids' => [$case->id]])->assertOk()->streamedContent();
+        $chat = Chat::where('user_id', $user->id)->firstOrFail();
+
+        // The lawyer puts a new document in the folder, then asks about it in the same chat without bringing it in.
+        $this->post('/cases/'.$case->id.'/files', ['file' => UploadedFile::fake()->createWithContent('Defence.txt', 'The defendant denies owing RM 12,000.')], ['Accept' => 'application/json'])->assertCreated();
+        $defence = ChatFile::where('name', 'Defence.txt')->firstOrFail();
+
+        $this->assistant([['open_case_file', ['file_id' => $defence->id]], ['describe_case_files', ['files' => [['file_id' => $defence->id, 'description' => 'A defence.']]]]]);
+        $events = $this->events($this->postJson('/chats/ask', ['text' => 'Check the defence I added to the folder.', 'chat_id' => $chat->id])->assertOk()->streamedContent());
+
+        $asked = end($this->seen['messages']);
+        $this->assertSame([], $asked['files']);
+        $this->assertStringContainsString("not open in this chat. You have not read them. Open one with open_case_file when the question is about it or the answer needs it:\n[file ".$defence->id.'] Defence.txt (text)', $asked['context']);
+        $this->assertStringNotContainsString('No description yet', $asked['context']);
+        $this->assertStringNotContainsString('describe_case_files', $asked['context']);
+
+        [$opened, $described] = $this->seen['results'];
+        $this->assertFalse($opened['error']);
+        $this->assertStringContainsString('The defendant denies owing RM 12,000.', $opened['blocks'][0]['text']);
+        $this->assertTrue($described['error']);
+        $this->assertNull($defence->fresh()->digest);
+        $this->assertSame(['Opening “Defence.txt”'], array_column(array_column(array_filter($events, fn ($e) => $e['event'] === 'files'), 'data'), 'line'));
+
+        // From then on the document is one of the chat's files, and is no longer listed as closed.
+        $this->assistant([]);
+        $this->postJson('/chats/ask', ['text' => 'And what must we file next?', 'chat_id' => $chat->id])->assertOk()->streamedContent();
+        $this->assertContains('Defence.txt', array_map(fn (ChatFile $f) => $f->name, $this->seen['messages'][2]['files']));
+        $this->assertArrayNotHasKey('context', end($this->seen['messages']));
+
+        $this->assertStringContainsString('# Checking a document', $this->seen['system']);
+        $this->assertStringContainsString('Never describe, compare or judge a document from its file name alone', $this->seen['system']);
     }
 
     /* ---------- Claude itself ---------- */

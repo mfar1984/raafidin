@@ -3,7 +3,7 @@
 namespace App\Assistant;
 
 /**
- * Several sets of tools offered together. Each set has a name (workflow, notes, files, library, guides, bank),
+ * Several sets of tools offered together. Each set has a name (workflow, notes, files, library, guides, bank, templates),
  * which the chat screen uses to say what the assistant is doing.
  */
 class ToolBox implements Tools
@@ -67,7 +67,7 @@ class ToolBox implements Tools
     }
 
     /**
-     * What the answer changed in cases (their workflow, their notes), as it is kept with the answer.
+     * What the answer changed in cases (their workflow, their notes) and in the firm's templates, as it is kept with the answer.
      *
      * @return list<array<string, mixed>>
      */

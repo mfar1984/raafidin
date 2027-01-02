@@ -11,6 +11,7 @@ use App\Assistant\LawTools;
 use App\Assistant\NoteTools;
 use App\Assistant\Stopped;
 use App\Assistant\SystemPrompt;
+use App\Assistant\TemplateTools;
 use App\Assistant\AuthorityTools;
 use App\Assistant\ToolBox;
 use App\Assistant\WorkflowTools;
@@ -18,6 +19,7 @@ use App\Models\ActivityLog;
 use App\Models\Chat;
 use App\Models\ChatFile;
 use App\Models\ChatMessage;
+use App\Models\FirmSetting;
 use App\Models\Guide;
 use App\Models\LegalCase;
 use App\Support\CaseNotes;
@@ -25,6 +27,7 @@ use App\Support\Firm;
 use App\Support\LawLibrary;
 use App\Support\LiveAnswer;
 use App\Support\Spend;
+use App\Support\Templates;
 use App\Support\Workflow;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -272,7 +275,8 @@ class ChatController extends Controller
         }
 
         // What the assistant may do while it answers: change the workflow and the notes of these cases, open their
-        // files, look up the law library, read the firm's drafting guides, and search and add to its case bank.
+        // files, look up the law library, read the firm's drafting guides, search and add to its case bank,
+        // and change the firm's workflow templates.
         $sets = [];
         if ($cases) {
             $sets['workflow'] = new WorkflowTools($cases, $user);
@@ -291,6 +295,10 @@ class ChatController extends Controller
         }
         if (Firm::get('ai.casebank')) {
             $sets['bank'] = new AuthorityTools($user);
+        }
+        // The firm's workflow templates, for the people who may change its settings.
+        if ($user->canManage()) {
+            $sets['templates'] = new TemplateTools($user);
         }
         $tools = new ToolBox($sets);
 
@@ -356,7 +364,7 @@ class ChatController extends Controller
             $tools->listen(function (string $channel, array $event) use ($send, $live): void {
                 $send($channel, $event);
                 if (! empty($event['line'])) {
-                    $live->note(($channel === 'workflow' ? 'Workflow: ' : ($channel === 'notes' ? 'Case notes: ' : '')).$event['line']);
+                    $live->note(($channel === 'workflow' ? 'Workflow: ' : ($channel === 'notes' ? 'Case notes: ' : ($channel === 'templates' ? 'Templates: ' : ''))).$event['line']);
                 }
             });
 
@@ -499,7 +507,7 @@ class ChatController extends Controller
         abort_unless($answer && $answer->role === 'assistant' && $answer->workflow_changes, 404);
 
         // With a case named, only that case's changes are undone; with a kind, only its workflow or only its notes.
-        $asked = $request->validate(['case' => ['nullable', 'integer'], 'kind' => ['nullable', 'in:workflow,notes']]);
+        $asked = $request->validate(['case' => ['nullable', 'integer'], 'kind' => ['nullable', 'in:workflow,notes,templates']]);
         $only = $asked['case'] ?? null;
         $kind = $asked['kind'] ?? null;
         $user = $request->user();
@@ -507,10 +515,30 @@ class ChatController extends Controller
         $restored = [];
         $kept = [];
 
-        foreach ($changes as $n => $change) {
-            $notes = ($change['kind'] ?? 'workflow') === 'notes';
+        $templates = null;
 
-            if (! empty($change['undone']) || ($only !== null && $change['case'] !== (int) $only) || ($kind !== null && $notes !== ($kind === 'notes'))) {
+        foreach ($changes as $n => $change) {
+            $what = $change['kind'] ?? 'workflow';
+            $notes = $what === 'notes';
+
+            if (! empty($change['undone']) || ($only !== null && $change['case'] !== (int) $only) || ($kind !== null && $what !== $kind)) {
+                continue;
+            }
+
+            // The firm's templates: they go back to how they were, unless someone has changed them since.
+            if ($what === 'templates') {
+                if (! $user->canManage() || Templates::mark(Templates::all() ?? []) !== $change['after']) {
+                    $kept[] = $change['name'];
+                    $keptTemplates = true;
+
+                    continue;
+                }
+
+                FirmSetting::updateOrCreate(['key' => 'templates'], ['value' => $change['before']]);
+                $changes[$n]['undone'] = true;
+                $templates = $change['before'];
+                ActivityLog::record('Settings', 'Undid the assistant’s template changes', '', $user);
+
                 continue;
             }
 
@@ -535,10 +563,12 @@ class ChatController extends Controller
             ActivityLog::record('Case', $notes ? 'Undid the assistant’s case notes' : 'Undid the assistant’s workflow changes', $case->name, $user);
         }
 
-        if (! $restored) {
-            throw ValidationException::withMessages(['changes' => ! $kept ? 'These changes were already undone.' : (empty($keptNotes)
+        if (! $restored && $templates === null) {
+            throw ValidationException::withMessages(['changes' => ! $kept ? 'These changes were already undone.' : (! empty($keptTemplates)
+                ? 'The templates have been changed since this answer, so the answer’s changes cannot be undone in one go. Change the templates in Settings instead.'
+                : (empty($keptNotes)
                 ? 'The workflow of “'.implode('”, “', $kept).'” has been changed since this answer, so the answer’s changes cannot be undone in one go. Change the steps on the Case screen instead.'
-                : 'The notes of “'.implode('”, “', $kept).'” have been changed since this answer, so the answer’s notes cannot be undone in one go. Change the notes on the Case screen instead.')]);
+                : 'The notes of “'.implode('”, “', $kept).'” have been changed since this answer, so the answer’s notes cannot be undone in one go. Change the notes on the Case screen instead.'))]);
         }
 
         $answer->update(['workflow_changes' => $changes]);
@@ -546,6 +576,8 @@ class ChatController extends Controller
         return response()->json([
             'changes' => $answer->workflowChanges(),
             'cases' => LegalCase::with('files', 'people')->whereKey($restored)->get()->map->summary()->all(),
+            // The templates as they now stand, when the answer's changes to them were undone.
+            'templates' => $templates,
             'kept' => $kept,
         ]);
     }

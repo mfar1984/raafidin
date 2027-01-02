@@ -261,6 +261,17 @@
     'Open the case', 'Buka kes',
     'Undone. The workflow is as it was before this answer.', 'Dibuat asal. Aliran kerja kembali seperti sebelum jawapan ini.',
     'Undo these workflow changes?', 'Buat asal perubahan aliran kerja ini?',
+    'Workflow templates changed', 'Templat aliran kerja diubah',
+    'Template changes undone', 'Perubahan templat dibuat asal',
+    'Open the templates', 'Buka templat',
+    'Undone. The templates are as they were before this answer.', 'Dibuat asal. Templat kembali seperti sebelum jawapan ini.',
+    'Saved in Settings, Templates. Cases that have already started are not changed.', 'Disimpan dalam Tetapan, Templat. Kes yang sudah bermula tidak berubah.',
+    'Undo these template changes?', 'Buat asal perubahan templat ini?',
+    'The firm’s workflow templates go back to how they were before this answer. Cases that have already started are not changed.',
+      'Templat aliran kerja firma kembali seperti sebelum jawapan ini. Kes yang sudah bermula tidak berubah.',
+    'The template changes were undone.', 'Perubahan templat telah dibuat asal.',
+    'The templates have been changed since this answer, so the answer’s changes cannot be undone in one go. Change the templates in Settings instead.',
+      'Templat telah diubah selepas jawapan ini, jadi perubahan jawapan ini tidak boleh dibuat asal sekali gus. Ubah templat dalam Tetapan.',
     'Undo changes', 'Buat asal perubahan',
     'The workflow changes were undone.', 'Perubahan aliran kerja telah dibuat asal.',
     'The changes could not be undone. Check the connection, then try again.', 'Perubahan tidak dapat dibuat asal. Semak sambungan, kemudian cuba lagi.',
@@ -724,6 +735,8 @@
     'Changed a workflow template', 'Mengubah templat aliran kerja',
     'Duplicated a workflow template', 'Menyalin templat aliran kerja',
     'Deleted a workflow template', 'Memadam templat aliran kerja',
+    'The assistant changed the workflow templates', 'Pembantu mengubah templat aliran kerja',
+    'Undid the assistant’s template changes', 'Membuat asal perubahan templat oleh pembantu',
     'Added a person', 'Menambah pengguna',
     'Changed a person', 'Mengubah pengguna',
     'Downloaded the activity log', 'Memuat turun log aktiviti',
@@ -1095,6 +1108,25 @@
     m = /^Deleted the step (“.+”)$/.exec(s);
     return m ? 'Memadam langkah ' + m[1] : null;
   }
+  /* One line of what the assistant changed in the firm's templates. */
+  var TPL_WORDS = [[/\bdescription\b/g, 'keterangan'], [/type of matter/g, 'jenis perkara'], [/\bside\b/g, 'pihak'], [/\brole\b/g, 'peranan'], [/\bname\b/g, 'nama'],
+    [/made not active/g, 'dinyahaktifkan'], [/made active/g, 'diaktifkan'], [/all steps replaced/g, 'semua langkah diganti'], [/\((\d+) steps?\)/g, '($1 langkah)']];
+  function tplLine(s) {
+    var m = /^Added the template (“.+”) with (\d+) steps?$/.exec(s);
+    if (m) return 'Menambah templat ' + m[1] + ' dengan ' + m[2] + ' langkah';
+    m = /^Changed the template (“.+?”): (.+)$/.exec(s);
+    if (m) { var what = m[2]; for (var k = 0; k < TPL_WORDS.length; k++) what = what.replace(TPL_WORDS[k][0], TPL_WORDS[k][1]); return 'Mengubah templat ' + m[1] + ': ' + what; }
+    m = /^Deleted the template (“.+”)$/.exec(s);
+    if (m) return 'Memadam templat ' + m[1];
+    m = /^Template (“.+?”): added the step (“.+?”)(?: to the stage (“.+”))?$/.exec(s);
+    if (m) return 'Templat ' + m[1] + ': menambah langkah ' + m[2] + (m[3] ? ' ke peringkat ' + m[3] : '');
+    m = /^Template (“.+?”): changed the step (“.+?”)( and moved it)?$/.exec(s);
+    if (m) return 'Templat ' + m[1] + ': mengubah langkah ' + m[2] + (m[3] ? ' dan memindahkannya' : '');
+    m = /^Template (“.+?”): deleted the step (“.+”)$/.exec(s);
+    return m ? 'Templat ' + m[1] + ': memadam langkah ' + m[2] : null;
+  }
+  add('((?:Added|Changed|Deleted) the template “.+|Template “.+”: (?:added|changed|deleted) the step “.+)', function (m) { return tplLine(m[1]); });
+  add('Templates: (.+)', function (m) { var v = tplLine(m[1]); return v ? 'Templat: ' + v : null; });
   add('((?:Added|Changed|Deleted) the step “.+)', function (m) { return wfLine(m[1]); });
   add('Workflow: ((?:Added|Changed|Deleted) the step “.+)', function (m) { var v = wfLine(m[1]); return v ? 'Aliran kerja: ' + v : null; });
   add('Workflow changed: (.+)', function (m) { return 'Aliran kerja diubah: ' + m[1]; });

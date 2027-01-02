@@ -640,8 +640,8 @@
     let finished = false, sentBack = '';
 
     try {
-      /* The assistant may change a case's workflow, so what this screen has not saved yet goes first. */
-      await Promise.all(cases.filter(c => c.timer).map(saveCase));
+      /* The assistant may change a case's workflow or the firm's templates, so what this screen has not saved yet goes first. */
+      await Promise.all(cases.filter(c => c.timer).map(saveCase).concat(saveTplNow()));
       const res = await fetch('/chats/ask', { method: 'POST', credentials: 'same-origin', body: JSON.stringify({ text: text, chat_id: chat.id, file_ids: used.map(a => a.id), case_ids: folders.map(a => a.caseId),
         /* Of a folder where only some files were ticked, just those go. */
         case_files: folders.filter(a => a.only).reduce((m, a) => { m[a.caseId] = a.only; return m; }, {}) }),
@@ -674,11 +674,13 @@
             if (chat.stopping) sendStop(chat);
           } else if (event === 'thinking') {
             if (!chat.stopping) live.thinking(data.title);
-          } else if (event === 'workflow' || event === 'notes' || event === 'library' || event === 'files' || event === 'guides' || event === 'bank') {
+          } else if (event === 'workflow' || event === 'notes' || event === 'library' || event === 'files' || event === 'guides' || event === 'bank' || event === 'templates') {
             /* The assistant used one of its tools: it changed a case's workflow or notes (the case as it now stands,
                or one line saying what was changed), looked something up in the law library, opened a file, or read a guide. */
             if (data.cases) { takeCases(data.cases); return; }
-            if (data.line) live.tool((event === 'workflow' ? 'Workflow: ' : event === 'notes' ? 'Case notes: ' : '') + data.line);
+            /* The firm's templates as they now stand, after the assistant changed them. */
+            if (data.templates) { takeTemplates(data.templates); return; }
+            if (data.line) live.tool((event === 'workflow' ? 'Workflow: ' : event === 'notes' ? 'Case notes: ' : event === 'templates' ? 'Templates: ' : '') + data.line);
           } else if (event === 'text') {
             t.answer += data.text;
             live.wrote();
@@ -1305,8 +1307,17 @@
      The assistant can add, change and delete steps when it is asked to. Each answer that did so lists its changes here,
      case by case, and they can be undone as long as nobody has changed that workflow since. */
   function changesEl(t, ch) {
-    const notes = ch.kind === 'notes', kind = notes ? 'notes' : 'workflow';
     const box = el('div', 'draft wf' + (ch.undone ? ' is-undone' : '')); box.turn = t;
+    if (ch.kind === 'templates') {
+      /* The firm's workflow templates, which only the people who look after the settings can open. */
+      box.innerHTML = '<div class="draft-head">' + svg(ICON.flow) + '<span class="wf-title">' + (ch.undone ? 'Template changes undone' : 'Workflow templates changed') + '</span>' +
+        (me.manage ? '<button type="button" data-w="open" data-kind="templates" data-id="0">Open the templates</button>' : '') +
+        (ch.undone ? '' : '<button type="button" data-w="undo" data-kind="templates" data-id="0">Undo</button>') + '</div>' +
+        '<ul class="wf-lines">' + ch.lines.map(l => '<li>' + esc(l) + '</li>').join('') + '</ul>' +
+        '<p class="wf-note">' + (ch.undone ? 'Undone. The templates are as they were before this answer.' : 'Saved in Settings, Templates. Cases that have already started are not changed.') + '</p>';
+      return box;
+    }
+    const notes = ch.kind === 'notes', kind = notes ? 'notes' : 'workflow';
     box.innerHTML = '<div class="draft-head">' + svg(notes ? ICON.doc : ICON.flow) + '<span class="wf-title">' +
       (notes ? (ch.undone ? 'Case notes undone: ' : 'Case notes saved: ') : (ch.undone ? 'Workflow changes undone: ' : 'Workflow changed: ')) + esc(ch.name) + '</span>' +
       '<button type="button" data-w="open" data-kind="' + kind + '" data-id="' + ch.case + '">' + (notes ? 'Open the notes' : 'Open the case') + '</button>' +
@@ -1326,8 +1337,30 @@
     if (!views['case'].hidden) renderCases();
     if (!views.kb.hidden) renderKb();
   }
+  /* The firm's templates as the server sent them, because the assistant changed them or a change was undone:
+     they replace this screen's copy, so that a later change here does not put the old list back. */
+  function takeTemplates(list) {
+    if (!Array.isArray(list)) return;
+    clearTimeout(tplTimer);
+    templates.splice(0, templates.length, ...list);
+    templates.forEach(t => { seq = Math.max(seq, t.id); t.steps = t.steps || []; t.steps.forEach(st => { st.outcomes = st.outcomes || []; stepSeq = Math.max(stepSeq, st.id); }); });
+    tplSaved = JSON.stringify(templates);
+    if (!views.settings.hidden && !tplBody.hidden) renderTemplates();
+  }
   function workflowAction(btn) {
     const box = btn.closest('.wf'), t = box.turn, id = +btn.dataset.id, chat = current, kind = btn.dataset.kind || 'workflow', notes = kind === 'notes';
+    if (kind === 'templates') {
+      if (btn.dataset.w === 'open') { $('.rail button[data-view="settings"]').click(); selectTab($('#tab-templates')); return; }
+      if (!chat || !t.id) return;
+      askConfirm('Undo these template changes?', 'The firm’s workflow templates go back to how they were before this answer. Cases that have already started are not changed.', async () => {
+        const r = await callJson('POST', '/chats/' + chat.id + '/turns/' + t.id + '/undo', { case: 0, kind: 'templates' });
+        if (!r.ok) { toast(firstError(r, 'The changes could not be undone. Check the connection, then try again.')); return; }
+        t.changes = r.data.changes; takeTemplates(r.data.templates);
+        if (current === chat && box.isConnected) paintAnswer(box.closest('.turn'), t, false);
+        toast('The template changes were undone.');
+      }, 'Undo changes');
+      return;
+    }
     if (btn.dataset.w === 'open') {
       if (!cases.some(c => c.id === id)) { toast('This case is no longer in the register.'); return; }
       openCase(id);
@@ -2416,6 +2449,12 @@
       if (now !== tplSaved && await saveSetting('templates', templates)) tplSaved = now;
     }, 600);
   }
+  /* Saves a change to the templates that is still waiting, without the wait. */
+  async function saveTplNow() {
+    clearTimeout(tplTimer);
+    const now = JSON.stringify(templates);
+    if (casesState === 'ready' && now !== tplSaved && await saveSetting('templates', templates)) tplSaved = now;
+  }
   let saveWarned = false;
   function queueSave(c) {
     if (!c || !c.id || !cases.includes(c) || snapshot(c) === c.saved) return;
@@ -2452,6 +2491,9 @@
         templates.forEach(t => { seq = Math.max(seq, t.id); t.steps = t.steps || []; t.steps.forEach(st => { st.outcomes = st.outcomes || []; stepSeq = Math.max(stepSeq, st.id); }); });
       }
       tplSaved = JSON.stringify(templates);
+      /* Until the templates are changed for the first time, the server has none: this screen works from the ones it was
+         built with. They are saved once, so that the assistant can read and change them. */
+      if (!Array.isArray(s.templates) && me.manage) saveSetting('templates', templates);
       if (s.workdays) {
         $('#s-weekend').value = s.workdays.weekend === 'fri' ? 'fri' : 'sat';
         holDraft = (s.workdays.holidays || []).slice(); renderHolidays();

@@ -60,6 +60,7 @@ TEXT;
         $told = array_filter(array_column($messages, 'context'));
 
         $text = $this->workflow($messages, $tools)
+            .$this->templates($messages, $tools)
             .$this->memory($messages, $tools)
             .($names ? 'Files that reached the assistant in this chat: '.implode(', ', $names).".\n\n" : '')
             .($told ? "Case details that reached the assistant:\n\n".implode("\n\n", array_map(fn (string $c) => '- '.str_replace("\n", "\n- ", $c), $told))."\n\n" : '')
@@ -118,6 +119,35 @@ TEXT;
         }
 
         return $said ? "The sample assistant used its memories to show how they work:\n\n".implode("\n", $said)."\n\n" : '';
+    }
+
+    /**
+     * So that changing the firm's templates can be tried without a key: when the question has the word "template"
+     * in it, the sample assistant lists the templates and adds one sample template with three steps.
+     *
+     * @param  list<array<string, mixed>>  $messages
+     */
+    private function templates(array $messages, ?Tools $tools): string
+    {
+        $asked = (string) (($messages[array_key_last($messages)] ?? [])['content'] ?? '');
+
+        if (! $tools || ! in_array('save_workflow_template', array_column($tools->definitions(), 'name'), true) || ! preg_match('/templat/i', $asked)) {
+            return '';
+        }
+
+        $said = [
+            '- '.mb_substr(preg_replace('/\s+/', ' ', $tools->run('list_workflow_templates', [])['text']), 0, 260),
+            '- '.$tools->run('save_workflow_template', ['name' => 'Sample template from the sample assistant', 'description' => 'Shows that the assistant can add a template. Delete it.',
+                'section' => 'Civil', 'side' => 'applicant', 'role' => 'Plaintif', 'active' => false, 'steps' => [
+                    ['key' => 'send', 'stage' => 'Sample stage', 'name' => 'Send the sample notice', 'guide' => 'A sample step.', 'document_needed' => 'Copy of the sample notice', 'document_type' => 'Correspondence'],
+                    ['key' => 'wait', 'name' => 'Wait for the sample reply', 'deadline_days' => 14, 'deadline_after' => 'send',
+                        'outcomes' => [['name' => 'Sample reply received', 'skips' => ['sue']], ['name' => 'No sample reply', 'opens' => ['sue']]]],
+                    ['key' => 'sue', 'stage' => 'Second sample stage', 'name' => 'File the sample claim', 'optional' => true],
+                ]])['text'],
+        ];
+        $tools->settled();
+
+        return "The sample assistant changed the firm's templates to show how it works:\n\n".implode("\n", $said)."\n\n";
     }
 
     /**

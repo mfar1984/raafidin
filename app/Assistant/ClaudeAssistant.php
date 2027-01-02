@@ -165,6 +165,8 @@ class ClaudeAssistant implements Assistant
                     }
                 }
                 $tools->settled();
+                // A tool can bring more tools with it: once a case is registered, the tools for its workflow are offered.
+                $offered = $tools->definitions();
 
                 $sent[] = ['role' => 'assistant', 'content' => $message->content];
                 $sent[] = ['role' => 'user', 'content' => array_merge($results, $opened)];

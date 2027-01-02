@@ -265,6 +265,15 @@
     'Undone. The bundles are as they were before this answer.', 'Dibuat asal. Ikatan kembali seperti sebelum jawapan ini.',
     'No row is ticked as checked. Check each row against its document, then mark the bundle as final.', 'Tiada baris ditanda sebagai disemak. Semak setiap baris dengan dokumennya, kemudian tandakan ikatan sebagai muktamad.',
     'Undo these bundle changes?', 'Buat asal perubahan ikatan ini?',
+    'Undo this registration?', 'Buat asal pendaftaran ini?',
+    'Undo registration', 'Buat asal pendaftaran',
+    'The registration was undone.', 'Pendaftaran telah dibuat asal.',
+    'The registration could not be undone. Check the connection, then try again.', 'Pendaftaran tidak dapat dibuat asal. Semak sambungan, kemudian cuba lagi.',
+    'The assistant registered a case', 'Pembantu mendaftar kes',
+    'Undid the assistant’s case registration', 'Membuat asal pendaftaran kes oleh pembantu',
+    'Check the client, the role and the workflow on the Case screen. This chat is now about the case.', 'Semak anak guam, peranan dan aliran kerja di skrin Kes. Chat ini kini mengenai kes tersebut.',
+    'Undone. The case is no longer in the register, and its documents are back in this chat.', 'Dibuat asal. Kes tidak lagi dalam daftar, dan dokumennya kembali ke chat ini.',
+    'No workflow yet', 'Belum ada aliran kerja',
     'The bundle changes were undone.', 'Perubahan ikatan telah dibuat asal.',
     'The assistant changed a bundle', 'Pembantu mengubah ikatan',
     'Undid the assistant’s bundle changes', 'Membuat asal perubahan ikatan oleh pembantu',
@@ -1125,6 +1134,28 @@
   }
   add('“(.+\\.doc)” was downloaded with the names of this case filled in\\.( Fill in the blanks left in square brackets\\.)?( Then attach the signed copy to mark the step done\\.)?', function (m) {
     return '“' + m[1] + '” telah dimuat turun dengan nama kes ini sudah terisi.' + (m[2] ? ' Isi ruang kosong dalam kurungan siku.' : '') + (m[3] ? ' Kemudian lampirkan salinan bertandatangan untuk menandakan langkah selesai.' : '');
+  });
+  /* One line of what the assistant did when it registered a case. */
+  function caseLine(s) {
+    var m = /^Registered the case (“.+”)(?: for (.+))?$/.exec(s);
+    if (m) return 'Mendaftar kes ' + m[1] + (m[2] ? ' untuk ' + m[2] : '');
+    m = /^Workflow: (.+), (\d+) steps?, counted from (.+)$/.exec(s);
+    if (m) return 'Aliran kerja: ' + m[1] + ', ' + m[2] + ' langkah, dikira dari ' + m[3];
+    m = /^Put in the case folder: (.+)$/.exec(s);
+    if (m) return 'Dimasukkan ke folder kes: ' + m[1];
+    m = /^(?:Court: (.+?))?(?:, )?(?:Case number: (.+))?$/.exec(s);
+    if (m && (m[1] || m[2])) return [m[1] ? 'Mahkamah: ' + m[1] : '', m[2] ? 'No. kes: ' + m[2] : ''].filter(Boolean).join(', ');
+    return s === 'No workflow yet' ? 'Belum ada aliran kerja' : null;
+  }
+  add('(Registered the case “.+|Workflow: .+, \\d+ steps?, counted from .+|Put in the case folder: .+|Court: .+|Case number: .+)', function (m) { return caseLine(m[1]); });
+  add('Cases: (.+)', function (m) { var v = caseLine(m[1]); return v ? 'Kes: ' + v : null; });
+  add('Case registered: (.+)', function (m) { return 'Kes didaftarkan: ' + m[1]; });
+  add('Registration undone: (.+)', function (m) { return 'Pendaftaran dibuat asal: ' + m[1]; });
+  add('“(.+)” is taken out of the register, with its workflow, bundles and notes\\. The documents stay in this chat\\.', function (m) {
+    return '“' + m[1] + '” dikeluarkan daripada daftar, bersama aliran kerja, ikatan dan notanya. Dokumen kekal dalam chat ini.';
+  });
+  add('Documents have been added to the folder of “(.+)” since this answer, so the registration cannot be undone here\\. Delete the case on the Case screen instead\\.', function (m) {
+    return 'Dokumen telah ditambah ke folder “' + m[1] + '” sejak jawapan ini, jadi pendaftaran tidak boleh dibuat asal di sini. Padam kes di skrin Kes.';
   });
   /* One line of what the assistant changed in a case's bundles. */
   function bundleLine(s) {

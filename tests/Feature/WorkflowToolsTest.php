@@ -339,7 +339,7 @@ class WorkflowToolsTest extends TestCase
         $this->assertStringContainsString('[13] Respon > Terima Writ. Open.', $told);
         $this->assertStringContainsString('Files in the case folder, by name: Notice of demand.txt; Writ.txt', $told);
         $this->assertInstanceOf(ToolBox::class, $this->seen['tools']);
-        $this->assertSame(['add_workflow_step', 'update_workflow_step', 'delete_workflow_step'], array_slice(array_column($this->seen['tools']->definitions(), 'name'), 0, 3));
+        $this->assertSame(['add_workflow_step', 'update_workflow_step', 'delete_workflow_step'], array_slice(array_column($this->seen['tools']->definitions(), 'name'), 3, 3));
 
         // A chat about no case has no workflow to change.
         $this->postJson('/chats/ask', ['text' => 'What is the limitation period for contract?'])->assertOk()->streamedContent();

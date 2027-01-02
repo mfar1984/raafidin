@@ -3,34 +3,51 @@
 namespace App\Assistant;
 
 /**
- * Several sets of tools offered together. Each set has a name (workflow, bundles, notes, files, library, guides, bank, templates),
+ * Several sets of tools offered together. Each set has a name (cases, workflow, bundles, notes, files, library, guides, bank, templates),
  * which the chat screen uses to say what the assistant is doing.
  */
 class ToolBox implements Tools
 {
-    /** @var array<string, string> Tool name to the name of its set. */
-    private array $owner = [];
-
     /**
      * @param  array<string, Tools>  $sets
      */
-    public function __construct(private array $sets)
-    {
-        foreach ($sets as $channel => $set) {
-            foreach ($set->definitions() as $tool) {
-                $this->owner[$tool['name']] = $channel;
-            }
-        }
-    }
+    public function __construct(private array $sets) {}
 
     public function any(): bool
     {
-        return $this->owner !== [];
+        return $this->definitions() !== [];
     }
 
     public function has(string $tool): bool
     {
-        return isset($this->owner[$tool]);
+        return $this->owner($tool) !== null;
+    }
+
+    /**
+     * The name of the set that offers a tool now. A set may offer more as the answer goes on:
+     * the tools for a case's workflow appear once the chat holds a case.
+     */
+    private function owner(string $tool): ?string
+    {
+        foreach ($this->sets as $channel => $set) {
+            if (in_array($tool, array_column($set->definitions(), 'name'), true)) {
+                return $channel;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * A case the assistant registered while writing this answer joins the cases of the chat.
+     */
+    public function admit(\App\Models\LegalCase $case): void
+    {
+        foreach ($this->sets as $set) {
+            if (method_exists($set, 'admit')) {
+                $set->admit($case);
+            }
+        }
     }
 
     /**
@@ -54,8 +71,10 @@ class ToolBox implements Tools
 
     public function run(string $name, mixed $input): array
     {
-        return isset($this->owner[$name])
-            ? $this->sets[$this->owner[$name]]->run($name, $input)
+        $owner = $this->owner($name);
+
+        return $owner !== null
+            ? $this->sets[$owner]->run($name, $input)
             : ['text' => 'Not done. There is no tool named '.$name.'.', 'error' => true];
     }
 

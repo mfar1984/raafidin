@@ -59,7 +59,8 @@ TEXT;
         }
         $told = array_filter(array_column($messages, 'context'));
 
-        $text = $this->workflow($messages, $tools)
+        $text = $this->register($messages, $tools)
+            .$this->workflow($messages, $tools)
             .$this->bundles($messages, $tools)
             .$this->templates($messages, $tools)
             .$this->memory($messages, $tools)
@@ -76,6 +77,44 @@ TEXT;
         }
 
         return new Reply($text, 'end_turn', 'sample', 1200, 300);
+    }
+
+    /**
+     * So that registering a case can be tried without a key. A question with the word "register" or "daftar" in it
+     * registers a sample case with the first template and the files of the chat, then marks its first step done.
+     *
+     * @param  list<array<string, mixed>>  $messages
+     */
+    private function register(array $messages, ?Tools $tools): string
+    {
+        $last = $messages[array_key_last($messages)] ?? [];
+
+        if (! $tools || ! in_array('register_case', array_column($tools->definitions(), 'name'), true) || ! preg_match('/\b(register|daftar|daftarkan)\b/i', (string) ($last['content'] ?? ''))) {
+            return '';
+        }
+
+        $said = ['- '.mb_substr(preg_replace('/\s+/', ' ', $tools->run('list_cases', ['search' => 'Sample'])['text']), 0, 160)];
+        $listed = $tools->run('list_case_templates', [])['text'];
+        $files = [];
+        foreach ($messages as $message) {
+            foreach ($message['files'] ?? [] as $file) {
+                if ($file->legal_case_id === null) {
+                    $files[] = $file->name;
+                }
+            }
+        }
+
+        $made = $tools->run('register_case', ['name' => 'Sample case registered by the sample assistant '.now()->format('His'), 'client' => 'Sample Client Sdn Bhd', 'court' => 'Mahkamah Sesyen (sample)']
+            + (preg_match('/\[template (\d+)\]/', $listed, $m) ? ['template_id' => (int) $m[1]] : []) + ($files ? ['files' => array_values(array_unique($files))] : []))['text'];
+        $said[] = '- '.mb_substr(preg_replace('/\s+/', ' ', $made), 0, 260);
+
+        // The new case can be worked on in the same answer.
+        if (preg_match('/Its case id is (\d+)\./', $made, $id) && preg_match('/^\[(\d+)\] /m', $made, $step) && in_array('update_workflow_step', array_column($tools->definitions(), 'name'), true)) {
+            $said[] = '- '.$tools->run('update_workflow_step', ['case_id' => (int) $id[1], 'step_id' => (int) $step[1], 'status' => 'done'])['text'];
+        }
+        $tools->settled();
+
+        return "The sample assistant registered a case to show how it works:\n\n".implode("\n", $said)."\n\n";
     }
 
     /**

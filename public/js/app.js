@@ -674,13 +674,13 @@
             if (chat.stopping) sendStop(chat);
           } else if (event === 'thinking') {
             if (!chat.stopping) live.thinking(data.title);
-          } else if (event === 'workflow' || event === 'notes' || event === 'library' || event === 'files' || event === 'guides' || event === 'bank' || event === 'templates' || event === 'bundles') {
+          } else if (event === 'workflow' || event === 'notes' || event === 'library' || event === 'files' || event === 'guides' || event === 'bank' || event === 'templates' || event === 'bundles' || event === 'cases') {
             /* The assistant used one of its tools: it changed a case's workflow or notes (the case as it now stands,
                or one line saying what was changed), looked something up in the law library, opened a file, or read a guide. */
             if (data.cases) { takeCases(data.cases); return; }
             /* The firm's templates as they now stand, after the assistant changed them. */
             if (data.templates) { takeTemplates(data.templates); return; }
-            if (data.line) live.tool((event === 'workflow' ? 'Workflow: ' : event === 'notes' ? 'Case notes: ' : event === 'templates' ? 'Templates: ' : event === 'bundles' ? 'Bundles: ' : '') + data.line);
+            if (data.line) live.tool((event === 'workflow' ? 'Workflow: ' : event === 'notes' ? 'Case notes: ' : event === 'templates' ? 'Templates: ' : event === 'bundles' ? 'Bundles: ' : event === 'cases' ? 'Cases: ' : '') + data.line);
           } else if (event === 'text') {
             t.answer += data.text;
             live.wrote();
@@ -1317,6 +1317,15 @@
         '<p class="wf-note">' + (ch.undone ? 'Undone. The templates are as they were before this answer.' : 'Saved in Settings, Templates. Cases that have already started are not changed.') + '</p>';
       return box;
     }
+    if (ch.kind === 'case') {
+      /* A case the assistant registered. Undoing it takes the case out of the register again. */
+      box.innerHTML = '<div class="draft-head">' + svg(ICON.folder) + '<span class="wf-title">' + (ch.undone ? 'Registration undone: ' : 'Case registered: ') + esc(ch.name) + '</span>' +
+        (ch.undone ? '' : '<button type="button" data-w="open" data-kind="case" data-id="' + ch.case + '">Open the case</button>' +
+          '<button type="button" data-w="undo" data-kind="case" data-id="' + ch.case + '">Undo</button>') + '</div>' +
+        '<ul class="wf-lines">' + ch.lines.map(l => '<li>' + esc(l) + '</li>').join('') + '</ul>' +
+        '<p class="wf-note">' + (ch.undone ? 'Undone. The case is no longer in the register, and its documents are back in this chat.' : 'Check the client, the role and the workflow on the Case screen. This chat is now about the case.') + '</p>';
+      return box;
+    }
     if (ch.kind === 'bundles') {
       box.innerHTML = '<div class="draft-head">' + svg(ICON.doc) + '<span class="wf-title">' + (ch.undone ? 'Bundle changes undone: ' : 'Bundles changed: ') + esc(ch.name) + '</span>' +
         '<button type="button" data-w="open" data-kind="bundles" data-id="' + ch.case + '">Open the bundles</button>' +
@@ -1338,7 +1347,8 @@
   function takeCases(list) {
     (list || []).forEach(k => {
       const i = cases.findIndex(x => x.id === k.id);
-      if (i < 0) return;
+      /* A case the assistant has just registered is new to this screen. */
+      if (i < 0) { cases.push(reviveCase(k)); return; }
       clearTimeout(cases[i].timer);
       cases.splice(i, 1, reviveCase(k));
     });
@@ -1367,6 +1377,27 @@
         if (current === chat && box.isConnected) paintAnswer(box.closest('.turn'), t, false);
         toast('The template changes were undone.');
       }, 'Undo changes');
+      return;
+    }
+    if (kind === 'case' && btn.dataset.w === 'undo') {
+      const made = (t.changes || []).find(x => x.case === id && x.kind === 'case');
+      if (!made || !chat || !t.id) return;
+      askConfirm('Undo this registration?', '“' + made.name + '” is taken out of the register, with its workflow, bundles and notes. The documents stay in this chat.', async () => {
+        const r = await callJson('POST', '/chats/' + chat.id + '/turns/' + t.id + '/undo', { case: id, kind: 'case' });
+        if (!r.ok) { toast(firstError(r, 'The registration could not be undone. Check the connection, then try again.')); return; }
+        t.changes = r.data.changes;
+        (r.data.removed || []).forEach(gone => {
+          const i = cases.findIndex(c => c.id === gone);
+          if (i < 0) return;
+          clearTimeout(cases[i].timer);
+          if (caseView.id === gone) caseView = { name: 'list' };
+          cases.splice(i, 1);
+        });
+        if (!views['case'].hidden) renderCases();
+        if (!views.kb.hidden) renderKb();
+        if (current === chat && box.isConnected) paintAnswer(box.closest('.turn'), t, false);
+        toast('The registration was undone.');
+      }, 'Undo registration');
       return;
     }
     if (btn.dataset.w === 'open') {

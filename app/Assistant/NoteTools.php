@@ -31,6 +31,14 @@ class NoteTools implements Tools
     public function __construct(private array $cases, private User $user) {}
 
     /**
+     * Takes in a case the assistant registered while writing this answer, so that it can be worked on at once.
+     */
+    public function admit(LegalCase $case): void
+    {
+        $this->cases[$case->id] = $case;
+    }
+
+    /**
      * @param  callable(array<string, mixed>): void  $listener
      */
     public function listen(callable $listener): void

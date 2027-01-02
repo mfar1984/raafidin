@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Assistant\Assistant;
 use App\Assistant\BundleTools;
+use App\Assistant\CaseTools;
 use App\Assistant\AssistantError;
 use App\Assistant\Cost;
 use App\Assistant\FileTools;
@@ -279,16 +280,16 @@ class ChatController extends Controller
         // What the assistant may do while it answers: change the workflow, the bundles and the notes of these cases, open their
         // files, look up the law library, read the firm's drafting guides, search and add to its case bank,
         // and change the firm's workflow templates.
-        $sets = [];
-        if ($cases) {
-            $sets['workflow'] = new WorkflowTools($cases, $user);
-            $sets['bundles'] = new BundleTools($cases, $user);
-            if (Firm::get('ai.casenotes')) {
-                $sets['notes'] = new NoteTools($cases, $user);
-            }
-            if ($lean) {
-                $sets['files'] = new FileTools($cases, $chat, $question);
-            }
+        // Registering a case comes first. The sets for a case's workflow, bundles and notes offer their tools only
+        // while the chat holds a case, which it also does from the moment the assistant registers one.
+        $sets = ['cases' => $registrar = new CaseTools($user, $chat, $question)];
+        $sets['workflow'] = new WorkflowTools($cases, $user);
+        $sets['bundles'] = new BundleTools($cases, $user);
+        if (Firm::get('ai.casenotes')) {
+            $sets['notes'] = new NoteTools($cases, $user);
+        }
+        if ($cases && $lean) {
+            $sets['files'] = new FileTools($cases, $chat, $question);
         }
         if (Firm::get('ai.library') && LawLibrary::any()) {
             $sets['library'] = new LawTools;
@@ -304,6 +305,7 @@ class ChatController extends Controller
             $sets['templates'] = new TemplateTools($user);
         }
         $tools = new ToolBox($sets);
+        $registrar->onRegistered(fn (LegalCase $case) => $tools->admit($case));
 
         return response()->stream(function () use ($assistant, $chat, $question, $history, $archived, $user, $tools) {
             // The answer goes on being written, and is saved, after the browser has left the page or been closed.
@@ -367,7 +369,7 @@ class ChatController extends Controller
             $tools->listen(function (string $channel, array $event) use ($send, $live): void {
                 $send($channel, $event);
                 if (! empty($event['line'])) {
-                    $live->note(($channel === 'workflow' ? 'Workflow: ' : ($channel === 'notes' ? 'Case notes: ' : ($channel === 'templates' ? 'Templates: ' : ($channel === 'bundles' ? 'Bundles: ' : '')))).$event['line']);
+                    $live->note(($channel === 'workflow' ? 'Workflow: ' : ($channel === 'notes' ? 'Case notes: ' : ($channel === 'templates' ? 'Templates: ' : ($channel === 'bundles' ? 'Bundles: ' : ($channel === 'cases' ? 'Cases: ' : ''))))).$event['line']);
                 }
             });
 
@@ -510,12 +512,13 @@ class ChatController extends Controller
         abort_unless($answer && $answer->role === 'assistant' && $answer->workflow_changes, 404);
 
         // With a case named, only that case's changes are undone; with a kind, only its workflow or only its notes.
-        $asked = $request->validate(['case' => ['nullable', 'integer'], 'kind' => ['nullable', 'in:workflow,notes,templates,bundles']]);
+        $asked = $request->validate(['case' => ['nullable', 'integer'], 'kind' => ['nullable', 'in:workflow,notes,templates,bundles,case']]);
         $only = $asked['case'] ?? null;
         $kind = $asked['kind'] ?? null;
         $user = $request->user();
         $changes = $answer->workflow_changes;
         $restored = [];
+        $removed = [];
         $kept = [];
 
         $templates = null;
@@ -524,7 +527,33 @@ class ChatController extends Controller
             $what = $change['kind'] ?? 'workflow';
             $notes = $what === 'notes';
 
-            if (! empty($change['undone']) || ($only !== null && $change['case'] !== (int) $only) || ($kind !== null && $what !== $kind)) {
+            // (Read from the list itself: undoing a registration also settles the other changes to that case.)
+            if (! empty($changes[$n]['undone']) || ($only !== null && $change['case'] !== (int) $only) || ($kind !== null && $what !== $kind)) {
+                continue;
+            }
+
+            // A case the assistant registered is taken out of the register again, with everything the answer did to it.
+            // The documents go back to being documents of the chat. Where someone has since added a document to the
+            // folder, the case stays: deleting it would delete that document too.
+            if ($what === 'case') {
+                $case = LegalCase::find($change['case']);
+
+                if ($case && (! $case->openTo($user) || $case->files()->whereNotIn('id', $change['files'] ?? [])->exists())) {
+                    $kept[] = $change['name'];
+                    $keptCase = true;
+
+                    continue;
+                }
+
+                $case?->deleteWithFolder();
+                foreach ($changes as $m => $other) {
+                    if ($other['case'] === $change['case'] && ($other['kind'] ?? 'workflow') !== 'templates') {
+                        $changes[$m]['undone'] = true;
+                    }
+                }
+                $removed[] = $change['case'];
+                ActivityLog::record('Case', 'Undid the assistant’s case registration', $change['name'], $user);
+
                 continue;
             }
 
@@ -572,14 +601,16 @@ class ChatController extends Controller
             ActivityLog::record('Case', $notes ? 'Undid the assistant’s case notes' : ($bundles ? 'Undid the assistant’s bundle changes' : 'Undid the assistant’s workflow changes'), $case->name, $user);
         }
 
-        if (! $restored && $templates === null) {
-            throw ValidationException::withMessages(['changes' => ! $kept ? 'These changes were already undone.' : (! empty($keptTemplates)
+        if (! $restored && ! $removed && $templates === null) {
+            throw ValidationException::withMessages(['changes' => ! $kept ? 'These changes were already undone.' : (! empty($keptCase)
+                ? 'Documents have been added to the folder of “'.implode('”, “', $kept).'” since this answer, so the registration cannot be undone here. Delete the case on the Case screen instead.'
+                : (! empty($keptTemplates)
                 ? 'The templates have been changed since this answer, so the answer’s changes cannot be undone in one go. Change the templates in Settings instead.'
                 : (! empty($keptBundles)
                 ? 'The bundles of “'.implode('”, “', $kept).'” have been changed since this answer, so the answer’s changes cannot be undone in one go. Change the bundles on the Case screen instead.'
                 : (empty($keptNotes)
                 ? 'The workflow of “'.implode('”, “', $kept).'” has been changed since this answer, so the answer’s changes cannot be undone in one go. Change the steps on the Case screen instead.'
-                : 'The notes of “'.implode('”, “', $kept).'” have been changed since this answer, so the answer’s notes cannot be undone in one go. Change the notes on the Case screen instead.')))]);
+                : 'The notes of “'.implode('”, “', $kept).'” have been changed since this answer, so the answer’s notes cannot be undone in one go. Change the notes on the Case screen instead.'))))]);
         }
 
         $answer->update(['workflow_changes' => $changes]);
@@ -589,6 +620,8 @@ class ChatController extends Controller
             'cases' => LegalCase::with('files', 'people')->whereKey($restored)->get()->map->summary()->all(),
             // The templates as they now stand, when the answer's changes to them were undone.
             'templates' => $templates,
+            // The cases that left the register because their registration was undone.
+            'removed' => $removed,
             'kept' => $kept,
         ]);
     }

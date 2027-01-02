@@ -44,6 +44,39 @@ class Workflow
     }
 
     /**
+     * The workflow of a new case, copied from a template as the Case screen copies it: every step open,
+     * with its time counted from the day the case starts. The steps are numbered afresh, and what points
+     * at a step (the step a time limit runs from, the steps an outcome opens or skips) follows its new number.
+     *
+     * @param  array<string, mixed>  $template
+     * @return array<string, mixed>
+     */
+    public static function start(array $template, CarbonInterface $at, ?string $role = null): array
+    {
+        $at = self::stamp($at);
+        $ids = [];
+        foreach (array_values($template['steps'] ?? []) as $n => $step) {
+            $ids[$step['id']] = $n + 1;
+        }
+
+        $steps = [];
+        foreach (array_values($template['steps'] ?? []) as $n => $step) {
+            $from = $step['from'] ?? 'start';
+            $step['id'] = $n + 1;
+            $step['from'] = $from === 'start' ? 'start' : ($ids[$from] ?? 'start');
+            $step['outcomes'] = array_map(fn ($o) => [
+                'name' => $o['name'],
+                'opens' => array_values(array_filter(array_map(fn ($i) => $ids[$i] ?? null, $o['opens'] ?? []))),
+                'skips' => array_values(array_filter(array_map(fn ($i) => $ids[$i] ?? null, $o['skips'] ?? []))),
+            ], $step['outcomes'] ?? []);
+            $steps[] = $step + ['t0' => $at, 'done' => null, 'skipped' => false, 'skipBy' => 0, 'outcome' => '', 'level' => '', 'file' => ''];
+        }
+
+        return ['tpl' => $template['name'], 'role' => $role ?? ($template['role'] ?? ''), 'side' => $template['side'] ?? 'any',
+            'started' => $at, 'judgment' => null, 'added' => [], 'steps' => $steps];
+    }
+
+    /**
      * Stands for a workflow as it is now: two workflows with the same mark are the same.
      *
      * @param  array<string, mixed>|null  $flow

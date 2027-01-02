@@ -34,6 +34,14 @@ class WorkflowTools implements Tools
      */
     public function __construct(private array $cases, private User $user) {}
 
+    /**
+     * Takes in a case the assistant registered while writing this answer, so that it can be worked on at once.
+     */
+    public function admit(LegalCase $case): void
+    {
+        $this->cases[$case->id] = $case;
+    }
+
     public function any(): bool
     {
         return $this->cases !== [];
@@ -51,6 +59,11 @@ class WorkflowTools implements Tools
 
     public function definitions(): array
     {
+        // Offered only while the chat holds a case.
+        if (! $this->cases) {
+            return [];
+        }
+
         $case = ['type' => 'integer', 'description' => 'The case id, from the case details.'];
         $step = [
             'name' => ['type' => 'string', 'description' => 'The name of the step, as a short instruction, in the language the workflow already uses.'],

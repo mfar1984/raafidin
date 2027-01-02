@@ -37,6 +37,14 @@ class BundleTools implements Tools
     public function __construct(private array $cases, private User $user) {}
 
     /**
+     * Takes in a case the assistant registered while writing this answer, so that it can be worked on at once.
+     */
+    public function admit(LegalCase $case): void
+    {
+        $this->cases[$case->id] = $case;
+    }
+
+    /**
      * Hears of each change as it is made (case, line), and of the changed cases once a set of changes is complete (cases).
      *
      * @param  callable(array<string, mixed>): void  $listener
@@ -48,6 +56,11 @@ class BundleTools implements Tools
 
     public function definitions(): array
     {
+        // Offered only while the chat holds a case.
+        if (! $this->cases) {
+            return [];
+        }
+
         $case = ['type' => 'integer', 'description' => 'The case id, from the case details.'];
         $kinds = implode(', ', array_map(fn ($key, $name) => $key.' = '.$name, array_keys(Bundles::KINDS), Bundles::KINDS));
 

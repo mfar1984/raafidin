@@ -17,7 +17,7 @@ class ChatMessage extends Model
     }
 
     /**
-     * What this answer changed in cases (kind "workflow" or "notes"), as the chat screen shows it:
+     * What this answer changed (kind "workflow", "notes", "bundles", "templates", or "case" for a case it registered), as the chat screen shows it:
      * without the copy of how things were before, which is kept for undoing.
      *
      * @return list<array{case: int, kind: string, name: string, lines: list<string>, undone: bool}>|null

@@ -42,6 +42,14 @@ return [
     'thinking_titles' => (bool) env('ASSISTANT_THINKING_TITLES', true),
 
     /*
+    | An answer goes on being written on the server after the person has left
+    | the page, and says every second or two that it is still alive. When
+    | nothing has been heard for this many seconds the work is taken as dead,
+    | and the question is shown as not answered.
+    */
+    'stale_seconds' => (int) env('ASSISTANT_STALE_SECONDS', 240),
+
+    /*
     | List prices in US dollars for a million tokens, used to show what each
     | answer cost. Check them against https://claude.com/pricing when the model
     | changes. cache_write is the 5-minute cache, which is the one the chat uses.

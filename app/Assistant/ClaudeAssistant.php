@@ -3,6 +3,7 @@
 namespace App\Assistant;
 
 use Anthropic\Beta\Messages\BetaRawContentBlockDeltaEvent;
+use Anthropic\Beta\Messages\BetaRawMessageStartEvent;
 use Anthropic\Beta\Messages\BetaTextDelta;
 use Anthropic\Beta\Messages\BetaThinkingDelta;
 use Anthropic\Client;
@@ -40,6 +41,12 @@ class ClaudeAssistant implements Assistant
         }
 
         $text = '';
+        // What the requests that have finished used, and the start of the one under way. Both are needed
+        // when the person stops the answer: a stopped answer has still cost what it read.
+        $used = ['input' => 0, 'output' => 0, 'read' => 0, 'write' => 0, 'usd' => 0.0];
+        $began = null;
+        $model = null;
+        $held = null;
 
         try {
             // A chat with large files makes a large request.
@@ -54,7 +61,6 @@ class ClaudeAssistant implements Assistant
             // An answer is one request, unless Claude uses a tool: then the tool is run here, its result goes
             // back, and Claude carries on in a further request. What it writes in each of them is one answer.
             $parts = [];
-            $used = ['input' => 0, 'output' => 0, 'read' => 0, 'write' => 0, 'usd' => 0.0];
             $rounds = 0;
 
             while (true) {
@@ -63,10 +69,14 @@ class ClaudeAssistant implements Assistant
                 $said = false;
                 $closing = $rounds >= self::TOOL_ROUNDS;
 
-                $read = function (bool $titles) use ($client, $system, &$sent, $offered, $closing, $whole, $onText, $onProgress, &$text, &$heard, &$said): void {
+                $read = function (bool $titles) use ($client, $system, &$sent, $offered, $closing, $whole, $onText, $onProgress, &$text, &$heard, &$said, &$began): void {
                     foreach ($this->stream($client, $system, $sent, $titles, $offered, $closing) as $event) {
                         $heard = true;
                         $whole->accumulate($event);
+
+                        if ($event instanceof BetaRawMessageStartEvent) {
+                            $began = $event->message;
+                        }
 
                         if (! $event instanceof BetaRawContentBlockDeltaEvent) {
                             continue;
@@ -131,6 +141,9 @@ class ClaudeAssistant implements Assistant
                 $used['read'] += (int) $message->usage->cacheReadInputTokens;
                 $used['write'] += (int) $message->usage->cacheCreationInputTokens;
                 $used['usd'] = $cost === null || $used['usd'] === null ? null : $used['usd'] + $cost;
+                $model = $message->model;
+                $held = $input + $message->usage->outputTokens;
+                $began = null;
 
                 if ($message->stopReason !== 'tool_use' || ! $tools || ! $calls || $closing) {
                     break;
@@ -168,6 +181,31 @@ class ClaudeAssistant implements Assistant
                 costUsd: $used['usd'] === null ? null : round($used['usd'], 6),
                 contextTokens: $input + $message->usage->outputTokens,
             );
+        } catch (Stopped $e) {
+            // The request under way when the answer was stopped had read its input; how much it had written is not
+            // reported until a request ends, so what is counted for a stopped answer is a little under what it cost.
+            if ($began) {
+                $input = $began->usage->inputTokens + (int) $began->usage->cacheReadInputTokens + (int) $began->usage->cacheCreationInputTokens;
+                $cost = Cost::of(new Reply('', null, $began->model, $input, (int) $began->usage->outputTokens, (int) $began->usage->cacheReadInputTokens, (int) $began->usage->cacheCreationInputTokens));
+                $used['input'] += $input;
+                $used['output'] += (int) $began->usage->outputTokens;
+                $used['read'] += (int) $began->usage->cacheReadInputTokens;
+                $used['write'] += (int) $began->usage->cacheCreationInputTokens;
+                $used['usd'] = $cost === null || $used['usd'] === null ? null : $used['usd'] + $cost;
+                $model = $began->model;
+            }
+
+            throw new Stopped($text, $used['input'] === 0 ? null : new Reply(
+                text: $text,
+                stopReason: 'stopped',
+                model: $model,
+                inputTokens: $used['input'],
+                outputTokens: $used['output'],
+                cacheReadTokens: $used['read'],
+                cacheWriteTokens: $used['write'],
+                costUsd: $used['usd'] === null ? null : round($used['usd'], 6),
+                contextTokens: $began ? $input + (int) $began->usage->outputTokens : $held,
+            ));
         } catch (AssistantError $e) {
             throw $e;
         } catch (Throwable $e) {

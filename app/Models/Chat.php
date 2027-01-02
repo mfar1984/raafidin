@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\LiveAnswer;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -52,6 +53,9 @@ class Chat extends Model
      * and only the turns that were answered in full. Always the stored text,
      * unchanged, so the same history is sent every time.
      *
+     * An answer the person stopped counts too, as far as it was written, because the question that follows
+     * usually builds on it. Where nothing had been written yet, the question stands alone and the next one follows it.
+     *
      * @return list<array{role: string, content: string, files?: list<ChatFile>}>
      */
     public function history(): array
@@ -61,14 +65,30 @@ class Chat extends Model
         foreach (static::turns($this->messages()->where('part', 0)->with('files')->get()) as $turn) {
             $answer = $turn['answer'];
 
-            if ($answer && $answer->error === null && $answer->content !== '') {
+            if (! $answer || $answer->error !== null) {
+                continue;
+            }
+
+            $said = trim($answer->content) !== '';
+
+            if ($said || $answer->stop_reason === 'stopped') {
                 $history[] = ['role' => 'user', 'content' => $turn['question']->content, 'files' => $turn['question']->files->all()]
                     + ($turn['question']->context === null ? [] : ['context' => $turn['question']->context]);
+            }
+            if ($said) {
                 $history[] = ['role' => 'assistant', 'content' => $answer->content];
             }
         }
 
         return $history;
+    }
+
+    /**
+     * The question whose answer is being written right now, if there is one.
+     */
+    public function answering(): ?ChatMessage
+    {
+        return $this->messages()->where('role', 'user')->where('working_at', '>', LiveAnswer::cutoff())->reorder()->latest('id')->first();
     }
 
     /**

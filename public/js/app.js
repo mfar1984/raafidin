@@ -108,6 +108,7 @@
         const li = el('li'); const b = el('button'); b.type = 'button'; b.dataset.chat = c.id;
         b.textContent = c.title; b.title = c.title;
         if (c === current) b.setAttribute('aria-current', 'true');
+        if (c.busy) b.classList.add('is-busy');
         li.append(b); ul.append(li);
       });
       sec.append(h, ul); box.append(sec);
@@ -120,20 +121,22 @@
     thread.innerHTML = '';
     suggest([]);
     clearAttached();
-    renderPanel();
+    renderPanel(); renderQueue(); sync();
     show('home');
     window.scrollTo(0, 0);
     input.focus();
   }
 
   /* Fetches the questions, answers and files of a chat the first time they are needed. */
-  async function loadChat(c) {
-    if (c.loaded) return;
-    const d = await getJson('/chats/' + c.id);
-    c.turns = d.turns.map(turnOf);
-    c.archive = d.archive.map(p => ({ at: new Date(p.at), turns: p.turns.map(turnOf) }));
-    c.long = d.long;
-    c.loaded = true;
+  function loadChat(c) {
+    if (c.loaded) return Promise.resolve();
+    if (!c.loading) c.loading = getJson('/chats/' + c.id).then(d => {
+      c.turns = d.turns.map(turnOf);
+      c.archive = d.archive.map(p => ({ at: new Date(p.at), turns: p.turns.map(turnOf) }));
+      c.long = d.long;
+      c.loaded = true;
+    }).finally(() => { c.loading = null; });
+    return c.loading;
   }
   /* Says, under the last answer, that the next question will start a new part. */
   function longNote(c) {
@@ -159,11 +162,16 @@
       thread.innerHTML = '';
     }
     archiveBars(c);
-    c.turns.forEach(t => renderTurn(t));
+    /* A turn whose answer is being written keeps its moving parts; one this page has not followed yet is picked up here. */
+    c.turns.forEach(t => {
+      if (t.live) { thread.append(t.live.turn); t.live.shown(); }
+      else if (t.working && !c.busy) watch(c, t);
+      else renderTurn(t);
+    });
     const last = c.turns[c.turns.length - 1];
-    if (last && !busy) suggest(readAnswer(last.answer).next);
+    if (last && !c.busy && !(c.queue || []).length) suggest(readAnswer(last.answer).next);
     longNote(c);
-    syncChatFiles();
+    syncChatFiles(); renderQueue(); sync();
     window.scrollTo(0, document.documentElement.scrollHeight);
     input.focus({ preventScroll: true });
   }
@@ -330,7 +338,8 @@
   /* Draws the answer of a turn: each paragraph with its sources beside it, then any document. */
   function paintAnswer(turn, t, live) {
     $$('.blk.ans, .turn-note, .usage', turn).forEach(x => x.remove());
-    const a = readAnswer(t.answer, live), shown = {};
+    /* An answer that was stopped can end in the middle of a tag, as one still being written does. */
+    const a = readAnswer(t.answer, live || t.stopped), shown = {};
     const block = (html, full) => { const b = el('div', 'blk ans' + (full ? ' full' : '')); if (html != null) b.append(el('div', 'txt', html)); turn.append(b); return b; };
     a.parts.forEach(p => {
       if (p.draft) { block(null, true).append(draftEl(p.draft)); return; }
@@ -362,6 +371,7 @@
     if (t.bank && ((t.bank.read || []).length || (t.bank.added || []).length)) block(null, true).append(bankEl(t.bank));
     if (t.usage) turn.append(el('p', 'usage', esc(usageText(t.usage))));
     if (t.cut) turn.append(el('p', 'turn-note', 'The answer reached the length limit and stops here. Ask for the rest in a new question.'));
+    if (t.stopped) turn.append(el('p', 'turn-note', t.answer.trim() ? 'You stopped this answer here, before it was finished.' : 'You stopped this answer before anything was written.'));
     if (t.error) { const p = el('p', 'turn-note is-error'); p.setAttribute('role', 'alert'); p.textContent = t.error; turn.append(p); }
     return a;
   }
@@ -454,7 +464,9 @@
     });
     return used;
   }
-  const turnOf = t => ({ id: t.id, text: t.text, used: usedOf(t.files), answer: t.answer || '', error: t.error || null, cut: !!t.cut, usage: t.usage || null, changes: t.changes || null, bank: t.bank || null, library: t.library || null });
+  const turnOf = t => ({ id: t.id, text: t.text, used: usedOf(t.files), answer: t.answer || '', error: t.error || null, cut: !!t.cut, usage: t.usage || null, changes: t.changes || null, bank: t.bank || null, library: t.library || null,
+    /* working: the answer is being written on the server right now; doing: what the assistant last said it was working on. */
+    working: !!t.working, doing: t.doing || [], asked: t.asked ? new Date(t.asked) : null, stopped: !!t.stopped });
   /* The tokens an answer used and what they cost, in a sentence. The cost is worked out on the server from the list price. */
   const count = n => Number(n).toLocaleString('en-MY');
   const money = v => v < 0.1 ? v.toFixed(4) : v.toFixed(2);
@@ -466,65 +478,166 @@
   async function loadChats() {
     try {
       const rows = await getJson('/chats');
-      rows.forEach(r => chats.push({ id: r.id, title: r.title, at: new Date(r.at), turns: [], archive: [], loaded: false, questions: r.questions, archived: r.archived, files: r.files }));
+      rows.forEach(r => chats.push({ id: r.id, title: r.title, at: new Date(r.at), turns: [], archive: [], loaded: false, questions: r.questions, archived: r.archived, files: r.files, working: !!r.working }));
     } catch (err) {
       $('#panel-list').innerHTML = '<p class="p-empty">Your chats could not be loaded. Check the connection, then reload the page.</p>';
       return;
     }
+    restoreQueues();
     renderPanel();
+    /* An answer that was being written when the page was opened is followed to its end, whichever chat is on screen.
+       A question that was waiting in line when the page was reloaded is sent once nothing is in its way. */
+    chats.filter(c => c.working || (c.queue || []).length).forEach(c => loadChat(c).then(() => {
+      const t = c.turns[c.turns.length - 1];
+      if (t && t.working) { if (!c.busy) watch(c, t); } else flush(c);
+    }, () => {}));
   }
 
-  let busy = false;
-  async function ask(text) {
-    text = text.trim();
-    if (!text || busy || attachments.some(a => a.busy)) return;
-    busy = true;
-    const sent = attachments.slice(), used = sent.filter(a => a.id), folders = sent.filter(a => a.type === 'folder' && a.caseId);
-    const fresh = !current;
-    if (!current) {
-      current = { id: null, title: text.length > 70 ? text.slice(0, 69).trimEnd() + '…' : text, turns: [], archive: [], loaded: true, questions: 0, files: 0 };
-      thread.innerHTML = '';
-    } else {
-      chats.splice(chats.indexOf(current), 1);
-    }
-    const chat = current;
-    chat.at = new Date();
-    chats.unshift(chat);
-    titleInput.value = chat.title;
-    const t = { text: text, used: used.concat(folders).map(a => Object.assign({}, a, { kept: true })), answer: '', error: null, cut: false };
-    chat.turns.push(t);
-    chat.questions++;
-    logEvent('Chat', 'Asked a question', chat.title);
-    syncChatFiles();
-    show('chat');
-    input.value = ''; clearAttached(true); sync(); renderPanel();
-    suggest([]);
+  /* ---------- Asking ----------
+     An answer is written on the server whether or not this page is watching. The page follows it live when it
+     asked the question itself. After a reload, or when the connection dropped, it asks every two seconds how far
+     the answer has got. While a chat is being answered, further questions wait in line under it: Enter keeps a
+     question waiting, and Ctrl+Enter stops the answer being written and sends the question at once. */
+  const filesOf = t => t.used.reduce((n, a) => n + (a.type === 'folder' ? a.count : 1), 0);
 
-    let turn = renderTurn(t, true);
+  /* The moving part of a turn while its answer is being written: the status line with its clock, and above it the
+     lines of what the assistant has worked on. The turn is drawn off screen when its chat is not the open one. */
+  function liveTurn(chat, t, began) {
+    const turn = renderTurn(t, true, current === chat ? null : el('div'));
     const speaker = $('.who.ai', turn), status = el('div', 'status', '<i></i><span></span><time></time>');
     const steps = el('ol', 'thought'); steps.setAttribute('aria-label', 'What the assistant has worked on so far');
     const say = text => { status.children[1].textContent = text; };
-    const fileCount = t.used.reduce((n, a) => n + (a.type === 'folder' ? a.count : 1), 0);
-    say(fileCount ? 'Sending the question and ' + plural(fileCount, 'file') + ' to the assistant' : 'Reading the question');
+    const up = () => status.parentNode === turn;
+    const near = () => current === chat && window.innerHeight + window.scrollY > document.body.scrollHeight - 160;
     speaker.classList.add('is-working');
     turn.append(steps, status);
-    turn.scrollIntoView({ behavior: calm ? 'auto' : 'smooth', block: 'start' });
-    let titled = false;
-    const slow = setTimeout(() => { if (!titled) say(fileCount > 5 ? 'Reading the files and working out the answer. With this many files it can take several minutes.' : 'Working out the answer. A hard question can take a minute or more.'); }, 4000);
+    let titled = false, frame = 0;
+    const fileCount = filesOf(t);
+    const slow = setTimeout(() => { if (!titled && !chat.stopping) say(fileCount > 5 ? 'Reading the files and working out the answer. With this many files it can take several minutes.' : 'Working out the answer. A hard question can take a minute or more.'); }, 4000);
     /* How long the wait has been, so a long silence does not look like a stall. */
-    const began = Date.now();
-    const clock = setInterval(() => {
-      const sec = Math.round((Date.now() - began) / 1000);
+    const start = began || Date.now();
+    const tick = () => {
+      const sec = Math.max(0, Math.round((Date.now() - start) / 1000));
       if (sec >= 5) status.lastChild.textContent = Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0');
-    }, 1000);
-    let frame = 0, finished = false, sentBack = '';
-    const paint = () => { frame = 0; if (current === chat) { paintAnswer(turn, t, true); if (status.isConnected) turn.append(steps, status); } };
+    };
+    const clock = setInterval(tick, 1000); tick();
+    const paint = () => { frame = 0; if (current !== chat) return; paintAnswer(turn, t, true); if (up()) turn.append(steps, status); };
     /* A new line of what the assistant is doing; the earlier lines stay above it. */
     const note = line => {
       if (titled) { steps.append(el('li', '', esc(status.children[1].textContent))); while (steps.children.length > 8) steps.firstChild.remove(); }
       titled = true; say(line);
-      if (current === chat && window.innerHeight + window.scrollY > document.body.scrollHeight - 160) status.scrollIntoView({ block: 'nearest' });
+      if (near()) status.scrollIntoView({ block: 'nearest' });
     };
+    const live = {
+      turn: turn, say: say,
+      /* A short line from the assistant saying what it is working on. Once the answer is being written these
+         are shown only while it has stopped writing to use one of its tools. */
+      thinking(line) { if (line && !(t.answer && !up())) note(line); },
+      /* The assistant used one of its tools. */
+      tool(line) { if (!up()) { steps.innerHTML = ''; titled = false; turn.append(steps, status); } note(line); },
+      /* A piece of the answer arrived. */
+      wrote() { clearTimeout(slow); if (up()) { status.remove(); steps.remove(); } if (!frame) frame = requestAnimationFrame(paint); },
+      /* How far the answer has got, as the server tells a page that was not there when it started. */
+      polled(d) {
+        clearTimeout(slow);
+        t.answer = d.answer || '';
+        const lines = t.answer ? [] : (d.doing || []);
+        steps.innerHTML = ''; lines.slice(0, -1).forEach(x => steps.append(el('li', '', esc(x))));
+        titled = lines.length > 0;
+        if (!chat.stopping) say(t.answer ? 'Writing the answer' : lines.length ? lines[lines.length - 1] : 'Working out the answer');
+        paint(); if (!up()) turn.append(steps, status);
+      },
+      /* The chat was opened again while the answer is still being written. */
+      shown() { paint(); },
+      end() {
+        clearTimeout(slow); clearInterval(clock); cancelAnimationFrame(frame);
+        status.remove(); steps.remove(); speaker.classList.remove('is-working');
+        t.live = null; chat.live = null;
+      }
+    };
+    t.live = live; chat.live = live;
+    return live;
+  }
+  /* The finished turn as the server gives it. */
+  function takeTurn(chat, t, d) {
+    t.id = d.id; t.answer = d.answer; t.error = d.error; t.cut = d.cut; t.stopped = !!d.stopped; t.working = false; chat.long = d.long;
+    if (d.files) t.used = usedOf(d.files);
+    t.usage = d.usage || null;
+    t.changes = d.changes || null;
+    t.library = d.library || null;
+    t.bank = d.bank || null;
+    if (t.bank && (t.bank.added || []).length) { bank = null; bankState = 'idle'; }
+  }
+  /* The answer is there, or has failed: draw it as it stands, then send the next question that was waiting. */
+  function settle(chat, t, live) {
+    const turn = live.turn;
+    live.end();
+    chat.busy = false; chat.stopping = false;
+    paintUsed(turn, t);
+    const a = paintAnswer(turn, t, false);
+    const waiting = (chat.queue || []).some(x => !x.held);
+    if (current === chat) {
+      suggest(waiting ? [] : a.next);
+      longNote(chat);
+      syncChatFiles();
+    }
+    if ((current !== chat || views.chat.hidden) && !waiting && chats.includes(chat)) toast(t.error ? 'The question in “' + chat.title + '” was not answered.' : 'The answer in “' + chat.title + '” is ready.');
+    renderPanel(); sync();
+    flush(chat);
+  }
+  /* Follows an answer that is being written without this page: after a reload, or when the connection dropped. */
+  async function watch(chat, t, live) {
+    chat.busy = true;
+    live = live || liveTurn(chat, t, t.asked ? t.asked.getTime() : 0);
+    if (!t.live) { t.live = live; chat.live = live; }
+    live.polled({ answer: t.answer, doing: t.doing });
+    renderPanel(); renderQueue(); sync();
+    let misses = 0;
+    for (;;) {
+      await new Promise(r => setTimeout(r, 2000));
+      if (!chats.includes(chat)) { live.end(); chat.busy = false; return; }
+      let d = null;
+      try { d = await getJson('/chats/' + chat.id + '/turns/' + t.id); misses = 0; } catch (err) { misses++; }
+      if (d && !d.working) { takeTurn(chat, t, d); break; }
+      if (d) { t.doing = d.doing; live.polled(d); }
+      else if (misses > 2 && !chat.stopping) live.say('The server cannot be reached right now. The answer is still being written there; this page keeps trying.');
+    }
+    /* What the answer changed in a case is fetched, since this page did not see it happen. */
+    if ((t.changes || []).length) loadCases();
+    settle(chat, t, live);
+  }
+
+  async function ask(text, opt) {
+    opt = opt || {};
+    text = text.trim();
+    const sent = opt.sent || attachments.slice();
+    if (!text || sent.some(a => a.busy)) return;
+    const used = sent.filter(a => a.id), folders = sent.filter(a => a.type === 'folder' && a.caseId);
+    let chat = opt.chat || current;
+    const fresh = !chat;
+    if (fresh) {
+      chat = current = { id: null, title: text.length > 70 ? text.slice(0, 69).trimEnd() + '…' : text, turns: [], archive: [], loaded: true, questions: 0, files: 0 };
+      thread.innerHTML = '';
+    } else {
+      chats.splice(chats.indexOf(chat), 1);
+    }
+    chat.busy = true;
+    chat.at = new Date();
+    chats.unshift(chat);
+    const t = { text: text, used: used.concat(folders).map(a => Object.assign({}, a, { kept: true })), answer: '', error: null, cut: false };
+    chat.turns.push(t);
+    chat.questions++;
+    logEvent('Chat', 'Asked a question', chat.title);
+    /* The box keeps the cursor, so the next question can be typed while this one is being answered. */
+    if (!opt.queued) { show('chat'); input.value = ''; clearAttached(true); input.focus({ preventScroll: true }); }
+    if (current === chat) { titleInput.value = chat.title; syncChatFiles(); suggest([]); $$('.long-note', thread).forEach(x => x.remove()); }
+    sync(); renderPanel(); renderQueue();
+
+    const live = liveTurn(chat, t);
+    const fileCount = filesOf(t);
+    live.say(fileCount ? 'Sending the question and ' + plural(fileCount, 'file') + ' to the assistant' : 'Reading the question');
+    if (current === chat && !views.chat.hidden) live.turn.scrollIntoView({ behavior: calm ? 'auto' : 'smooth', block: 'start' });
+    let finished = false, sentBack = '';
 
     try {
       /* The assistant may change a case's workflow, so what this screen has not saved yet goes first. */
@@ -545,84 +658,176 @@
       } else {
         await readEvents(res, (event, data) => {
           if (event === 'start') {
-            chat.id = data.chat.id; chat.title = data.chat.title;
+            chat.id = data.chat.id; chat.title = data.chat.title; t.id = data.question;
             if (data.archived) {
               chat.long = false;
               /* The chat had grown long: the earlier questions are now an archived part. */
               chat.archive.push({ at: new Date(), turns: chat.turns.splice(0, chat.turns.length - 1) });
               chat.archived = true;
               logEvent('Chat', 'Archived the earlier part of a chat', chat.title);
-              if (current === chat) { thread.innerHTML = ''; archiveBars(chat); thread.append(turn); }
+              if (current === chat) { thread.innerHTML = ''; archiveBars(chat); thread.append(live.turn); }
             }
             if (current === chat) titleInput.value = chat.title;
             renderPanel();
+            keepQueues();
+            /* Ctrl+Enter was pressed before the server had named the chat. */
+            if (chat.stopping) sendStop(chat);
           } else if (event === 'thinking') {
-            /* A short line from the assistant saying what it is working on. Once the answer is being written
-               these are shown only while it has stopped writing to change a workflow. */
-            if (!data.title || (t.answer && !status.isConnected)) return;
-            note(data.title);
+            if (!chat.stopping) live.thinking(data.title);
           } else if (event === 'workflow' || event === 'notes' || event === 'library' || event === 'files' || event === 'guides' || event === 'bank') {
             /* The assistant used one of its tools: it changed a case's workflow or notes (the case as it now stands,
                or one line saying what was changed), looked something up in the law library, opened a file, or read a guide. */
             if (data.cases) { takeCases(data.cases); return; }
-            if (!data.line) return;
-            if (!status.isConnected) { steps.innerHTML = ''; titled = false; turn.append(steps, status); }
-            note((event === 'workflow' ? 'Workflow: ' : event === 'notes' ? 'Case notes: ' : '') + data.line);
+            if (data.line) live.tool((event === 'workflow' ? 'Workflow: ' : event === 'notes' ? 'Case notes: ' : '') + data.line);
           } else if (event === 'text') {
-            clearTimeout(slow);
-            if (status.isConnected) { status.remove(); steps.remove(); }
             t.answer += data.text;
-            if (!frame) frame = requestAnimationFrame(paint);
+            live.wrote();
           } else if (event === 'done') {
-            t.id = data.id; t.answer = data.answer; t.error = data.error; t.cut = data.cut; chat.long = data.long;
-            if (data.files) t.used = usedOf(data.files);
-            t.usage = data.usage || null;
-            t.changes = data.changes || null;
-            t.library = data.library || null;
-            t.bank = data.bank || null;
-            if (t.bank && (t.bank.added || []).length) { bank = null; bankState = 'idle'; }
+            takeTurn(chat, t, data);
             finished = true;
           }
         });
       }
-      if (!finished) t.error = 'The connection was lost before the answer finished. Reload the page to see what was saved.';
     } catch (err) {
-      t.error = 'The server could not be reached. Check the connection, then ask again.';
+      if (!t.id) { t.error = 'The server could not be reached. Check the connection, then ask again.'; finished = true; }
     }
 
-    clearTimeout(slow); clearInterval(clock); cancelAnimationFrame(frame);
-    status.remove(); steps.remove(); speaker.classList.remove('is-working');
-    busy = false;
     if (sentBack) {
-      /* The server did not take the question: put it and its files back in the box, with the reason. */
-      chat.turns.pop(); chat.questions--; turn.remove();
+      /* The server did not take the question: it goes back where it came from, with the reason. */
+      live.end(); chat.busy = false; chat.stopping = false;
+      chat.turns.pop(); chat.questions--; live.turn.remove();
       if (fresh) { chats.splice(chats.indexOf(chat), 1); if (current === chat) { current = null; show('home'); } }
       renderPanel();
+      if (opt.queued && (current !== chat || input.value.trim() || attachments.length)) {
+        /* It was waiting in line and the question box is in use: it goes back to the head of the line. */
+        chat.queue.unshift({ text: text, sent: sent, held: sentBack });
+        if (current !== chat) toast('A question waiting in “' + chat.title + '” was not sent. Open the chat to see why.');
+        renderQueue(); sync();
+        return;
+      }
       attachments = sent; renderAttached(); setNote([sentBack]);
-      input.value = text; sync(); input.focus();
+      input.value = text; renderQueue(); sync(); input.focus();
       return;
     }
-    chat.files = (chat.files || 0) + t.used.reduce((n, a) => n + (a.type === 'folder' ? a.count : 1), 0);
-    if (current === chat) {
-      if (!turn.isConnected) turn = renderTurn(t, true); else paintUsed(turn, t);
-      suggest(paintAnswer(turn, t, false).next);
-      longNote(chat);
-      syncChatFiles();
-    }
-    sync();
+    chat.files = (chat.files || 0) + fileCount;
+    /* The connection went before the answer finished. The server is still writing it, so the page follows it from there. */
+    if (!finished) { watch(chat, t, live); return; }
+    settle(chat, t, live);
   }
 
-  composer.addEventListener('submit', e => { e.preventDefault(); ask(input.value); });
-  input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); ask(input.value); } });
+  /* ---------- Questions waiting in line ---------- */
+  function sendStop(chat) {
+    sendJson('POST', '/chats/' + chat.id + '/stop', {}).catch(() => {
+      chat.stopping = false;
+      toast('The answer could not be stopped. Your question is sent when it has finished.');
+    });
+  }
+  /* Stops the answer being written in a chat. What was written stays, and the next question in line is sent. */
+  function stopAnswer(chat) {
+    if (!chat.busy || chat.stopping) return;
+    chat.stopping = true;
+    if (chat.live) chat.live.say('Stopping this answer');
+    if (chat.id) sendStop(chat);
+  }
+  /* Sends the next question in line, unless the server sent it back and it is waiting to be looked at. */
+  function flush(chat) {
+    renderQueue();
+    if (chat.busy || !chat.queue || !chat.queue.length || chat.queue[0].held) return;
+    const item = chat.queue.shift();
+    ask(item.text, { chat: chat, sent: item.sent, queued: true });
+  }
+  /* A question from the box or from a suggestion. With now, the answer being written is stopped to make way for it. */
+  function submit(text, now) {
+    text = text.trim();
+    if (!text || attachments.some(a => a.busy)) return;
+    const chat = current;
+    if (!chat || !chat.busy) { ask(text); return; }
+    chat.queue = chat.queue || [];
+    chat.queue[now ? 'unshift' : 'push']({ text: text, sent: attachments.slice() });
+    input.value = ''; clearAttached(true); suggest([]);
+    renderQueue(); sync();
+    if (now) stopAnswer(chat);
+  }
+  /* The questions waiting in line are kept in this browser tab, so that reloading the page does not lose them.
+     They are sent by the page, so they go only while the app is open in this tab. */
+  const QUEUES = 'arm-queues-' + me.id;
+  let queuesRead = false;
+  function keepQueues() {
+    if (!queuesRead) return;
+    const rows = chats.filter(c => c.id && (c.queue || []).length).map(c => ({ id: c.id, queue: c.queue.map(item => ({
+      text: item.text, held: item.held || null,
+      sent: item.sent.filter(a => a.type === 'folder' || a.id).map(a => a.type === 'folder'
+        ? { type: 'folder', caseId: a.caseId, name: a.name, count: a.count, only: a.only, of: a.of }
+        : { type: 'upload', id: a.id, name: a.name, size: a.size, added: a.added, thumb: a.thumb ? '/chats/files/' + a.id : '', kept: !!a.kept })
+    })) }));
+    try { if (rows.length) sessionStorage.setItem(QUEUES, JSON.stringify(rows)); else sessionStorage.removeItem(QUEUES); } catch (err) { /* no room, or storage is off: the line then lasts until the page is reloaded */ }
+  }
+  function restoreQueues() {
+    let rows = [];
+    queuesRead = true;
+    try { rows = JSON.parse(sessionStorage.getItem(QUEUES) || '[]'); } catch (err) { rows = []; }
+    rows.forEach(r => {
+      const c = chats.find(x => x.id === r.id);
+      if (c && Array.isArray(r.queue)) c.queue = r.queue.map(item => ({ text: String(item.text || ''), held: item.held || null,
+        sent: (item.sent || []).map(a => a.type === 'upload' ? Object.assign(a, { added: new Date(a.added) }) : a) })).filter(item => item.text.trim());
+    });
+  }
+  const queueBox = $('#queue');
+  function renderQueue() {
+    keepQueues();
+    const list = current && current.queue || [];
+    queueBox.innerHTML = '';
+    list.forEach((item, i) => {
+      const li = el('li', 'queued' + (item.held ? ' is-held' : ''));
+      const text = el('span', 'queued-text'); text.textContent = item.text;
+      const n = item.sent.reduce((k, a) => k + (a.type === 'folder' ? a.count : 1), 0);
+      li.append(el('span', 'tag ' + (item.held ? 'solid' : 'soft'), item.held ? 'Not sent' : 'Waiting'), text);
+      if (n) li.append(el('small', '', esc(plural(n, 'file'))));
+      li.append(el('span', 'queued-acts',
+        iconBtn('queue', 'now', 'up', current.busy ? 'Send now and stop the answer being written' : 'Send now', i) +
+        iconBtn('queue', 'edit', 'edit', 'Put back in the question box', i) +
+        iconBtn('queue', 'drop', 'bin', 'Remove this question', i)));
+      if (item.held) { const why = el('p', 'queued-why'); why.textContent = item.held; li.append(why); }
+      queueBox.append(li);
+    });
+    queueBox.hidden = !list.length;
+  }
+  queueBox.addEventListener('click', e => {
+    const b = e.target.closest('[data-queue]'); if (!b || !current || !current.queue) return;
+    const chat = current, i = +b.dataset.id, item = chat.queue[i]; if (!item) return;
+    if (b.dataset.queue === 'edit' && (input.value.trim() || attachments.length)) { toast('Send or clear what is in the question box first.'); return; }
+    chat.queue.splice(i, 1);
+    if (b.dataset.queue === 'now') {
+      item.held = null; chat.queue.unshift(item);
+      if (chat.busy) { renderQueue(); stopAnswer(chat); } else flush(chat);
+      return;
+    }
+    if (b.dataset.queue === 'edit') { attachments = item.sent; renderAttached(); input.value = item.text; input.focus(); }
+    else item.sent.forEach(dropUpload);
+    renderQueue(); sync();
+    /* With the question that was sent back out of the way, the ones behind it can go. */
+    flush(chat);
+  });
+
+  composer.addEventListener('submit', e => { e.preventDefault(); submit(input.value, false); });
+  /* Enter sends, or keeps the question waiting while an answer is being written. Ctrl+Enter (Cmd+Enter on a Mac) sends it at once. */
+  input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(input.value, e.ctrlKey || e.metaKey); } });
+  let linedWas = false;
   function sync() {
-    send.disabled = busy || !input.value.trim() || attachments.some(a => a.busy);
+    const lined = !!(current && current.busy);
+    send.disabled = !input.value.trim() || attachments.some(a => a.busy);
+    if (lined !== linedWas) {
+      linedWas = lined;
+      input.placeholder = lined ? 'Type your next question. Enter keeps it waiting, Ctrl+Enter sends it now.' : 'Type your question';
+      send.setAttribute('aria-label', lined ? 'Keep this question waiting' : 'Send question');
+    }
     input.style.height = 'auto';
     input.style.height = Math.min(input.scrollHeight, 192) + 'px';
   }
   input.addEventListener('input', sync);
 
   document.addEventListener('click', e => {
-    const a = e.target.closest('[data-ask]'); if (a) { ask(a.dataset.ask); return; }
+    const a = e.target.closest('[data-ask]'); if (a) { submit(a.dataset.ask, false); return; }
     const o = e.target.closest('[data-chat]');
     if (o) { const c = chats.find(x => x.id === +o.dataset.chat); if (c && c !== current) openChat(c); else if (c) show('chat'); return; }
     const d = e.target.closest('[data-d]'); if (d) { draftAction(d); return; }

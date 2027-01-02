@@ -9,6 +9,7 @@ use App\Assistant\FileTools;
 use App\Assistant\GuideTools;
 use App\Assistant\LawTools;
 use App\Assistant\NoteTools;
+use App\Assistant\Stopped;
 use App\Assistant\SystemPrompt;
 use App\Assistant\AuthorityTools;
 use App\Assistant\ToolBox;
@@ -22,10 +23,12 @@ use App\Models\LegalCase;
 use App\Support\CaseNotes;
 use App\Support\Firm;
 use App\Support\LawLibrary;
+use App\Support\LiveAnswer;
 use App\Support\Spend;
 use App\Support\Workflow;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -54,6 +57,10 @@ class ChatController extends Controller
             ->limit(500)
             ->get();
 
+        // The chats with an answer being written right now, so that the screen can follow them.
+        $working = ChatMessage::whereIn('chat_id', $chats->modelKeys())->where('role', 'user')
+            ->where('working_at', '>', LiveAnswer::cutoff())->pluck('chat_id')->flip();
+
         return response()->json($chats->map(fn (Chat $chat) => [
             'id' => $chat->id,
             'title' => $chat->title,
@@ -61,6 +68,7 @@ class ChatController extends Controller
             'questions' => $chat->questions,
             'archived' => $chat->archived > 0,
             'files' => $chat->files,
+            'working' => $working->has($chat->id),
         ]));
     }
 
@@ -152,6 +160,11 @@ class ChatController extends Controller
         if (! empty($data['chat_id'])) {
             $chat = Chat::findOrFail($data['chat_id']);
             $this->mine($request, $chat);
+
+            // One answer at a time in a chat: the next question builds on the answer before it.
+            if ($chat->answering()) {
+                throw ValidationException::withMessages(['text' => 'This chat is still writing its earlier answer. Ask again when that answer has finished, or stop it first.']);
+            }
         }
 
         // The files, in the order they were attached: the person's own uploads, or files from a case folder.
@@ -245,7 +258,8 @@ class ChatController extends Controller
 
         $history[] = ['role' => 'user', 'content' => $text, 'files' => $files->all()] + ($context === null ? [] : ['context' => $context]);
 
-        $question = $chat->messages()->create(['role' => 'user', 'content' => $text, 'context' => $context, 'case_ids' => array_keys($cases) ?: null]);
+        // From here on the answer is being written: the question says so until the answer is saved.
+        $question = $chat->messages()->create(['role' => 'user', 'content' => $text, 'context' => $context, 'case_ids' => array_keys($cases) ?: null, 'working_at' => now()]);
         $question->files()->attach($files->values()->mapWithKeys(fn (ChatFile $f, int $i) => [$f->id => ['position' => $i, 'folder' => $folderOf[$f->id] ?? null]])->all());
         $question->load('files');
         $chat->update(['asked_at' => now()]);
@@ -281,7 +295,7 @@ class ChatController extends Controller
         $tools = new ToolBox($sets);
 
         return response()->stream(function () use ($assistant, $chat, $question, $history, $archived, $user, $tools) {
-            // The answer is saved even if the browser is closed while it is being written.
+            // The answer goes on being written, and is saved, after the browser has left the page or been closed.
             ignore_user_abort(true);
             set_time_limit(0);
 
@@ -293,6 +307,25 @@ class ChatController extends Controller
                 flush();
             };
 
+            // How far the answer has got is kept with the question as it is written, for a page opened later.
+            $live = new LiveAnswer($question);
+            $kept = fn (): array => ['workflow_changes' => $tools->changes() ?: null, 'library' => $tools->reads() ?: null, 'bank' => $tools->bank()];
+
+            // If the server gives up on this request part-way, for example when it runs out of memory, the question
+            // is not left looking as if it were still being answered.
+            $settled = false;
+            register_shutdown_function(function () use (&$settled, $chat, $live, $kept): void {
+                if ($settled) {
+                    return;
+                }
+                try {
+                    $chat->messages()->create(['role' => 'assistant', 'content' => $live->text(), 'error' => 'The server stopped before this answer was finished. Ask it again.'] + $kept());
+                    $live->end();
+                } catch (\Throwable) {
+                    // Nothing more can be done here; the question is shown as not answered once it has been silent for a while.
+                }
+            });
+
             $send('start', [
                 'chat' => ['id' => $chat->id, 'title' => $chat->title, 'at' => $chat->asked_at->toIso8601String()],
                 'question' => $question->id,
@@ -302,12 +335,17 @@ class ChatController extends Controller
             // What Claude says it is working on goes to the screen as it comes. Between those lines a small
             // "still working" event goes out now and then, so the server and the browser keep the connection open.
             $beat = microtime(true);
-            $progress = function (?string $line) use ($send, &$beat): void {
+            $progress = function (?string $line) use ($send, $live, &$beat): void {
                 if ($line !== null) {
-                    $send('thinking', ['title' => mb_substr($line, 0, 300)]);
-                } elseif (microtime(true) - $beat < 10) {
-                    return;
-                } else {
+                    $line = mb_substr($line, 0, 300);
+                    $send('thinking', ['title' => $line]);
+                    $live->note($line);
+                }
+                $live->beat();
+                if ($line === null) {
+                    if (microtime(true) - $beat < 10) {
+                        return;
+                    }
                     $send('wait', ['at' => time()]);
                 }
                 $beat = microtime(true);
@@ -315,10 +353,18 @@ class ChatController extends Controller
 
             // What the assistant does with its tools goes to the screen as it happens: each change to a workflow or to
             // the notes, then the case as it now stands; each search and reading in the law library; each file opened.
-            $tools->listen(fn (string $channel, array $event) => $send($channel, $event));
+            $tools->listen(function (string $channel, array $event) use ($send, $live): void {
+                $send($channel, $event);
+                if (! empty($event['line'])) {
+                    $live->note(($channel === 'workflow' ? 'Workflow: ' : ($channel === 'notes' ? 'Case notes: ' : '')).$event['line']);
+                }
+            });
 
             try {
-                $reply = $assistant->answer(SystemPrompt::text(), $history, fn (string $piece) => $send('text', ['text' => $piece]), $progress, $tools->any() ? $tools : null);
+                $reply = $assistant->answer(SystemPrompt::text(), $history, function (string $piece) use ($send, $live): void {
+                    $send('text', ['text' => $piece]);
+                    $live->wrote($piece);
+                }, $progress, $tools->any() ? $tools : null);
 
                 $answer = $chat->messages()->create([
                     'role' => 'assistant',
@@ -332,15 +378,38 @@ class ChatController extends Controller
                     'cost_usd' => Cost::of($reply),
                     'context_tokens' => $reply->contextTokens,
                     'error' => $reply->failure(),
-                    'workflow_changes' => $tools->changes() ?: null,
-                    'library' => $tools->reads() ?: null,
-                    'bank' => $tools->bank(),
-                ]);
+                ] + $kept());
                 Spend::record($user, $reply);
+            } catch (Stopped $e) {
+                // The person stopped the answer. What was written until then is the answer, and what is known of
+                // its cost is counted. The cases the tools changed are sent once more as they now stand.
+                $tools->settled();
+                $used = $e->reply;
+                $answer = $chat->messages()->create([
+                    'role' => 'assistant',
+                    'content' => $e->partial,
+                    'stop_reason' => 'stopped',
+                    'model' => $used?->model,
+                    'input_tokens' => $used?->inputTokens,
+                    'output_tokens' => $used?->outputTokens,
+                    'cache_read_tokens' => $used?->cacheReadTokens,
+                    'cache_write_tokens' => $used?->cacheWriteTokens,
+                    'cost_usd' => $used ? Cost::of($used) : null,
+                    'context_tokens' => $used?->contextTokens,
+                ] + $kept());
+                if ($used) {
+                    Spend::record($user, $used);
+                }
             } catch (AssistantError $e) {
                 // What was changed before the answer failed stays changed, so it is kept with the answer all the same.
-                $answer = $chat->messages()->create(['role' => 'assistant', 'content' => $e->partial, 'error' => $e->getMessage(), 'workflow_changes' => $tools->changes() ?: null, 'library' => $tools->reads() ?: null, 'bank' => $tools->bank()]);
+                $answer = $chat->messages()->create(['role' => 'assistant', 'content' => $e->partial, 'error' => $e->getMessage()] + $kept());
+            } catch (\Throwable $e) {
+                report($e);
+                $answer = $chat->messages()->create(['role' => 'assistant', 'content' => $live->text(), 'error' => 'The server ran into a problem while writing this answer, so it is not finished. Ask it again. The details are in the server log.'] + $kept());
             }
+
+            $live->end();
+            $settled = true;
 
             // A file the assistant opened is now one of the question's files.
             $question->load('files');
@@ -383,6 +452,38 @@ class ChatController extends Controller
         return 'Case folder "'.$case->name.'" (case id '.$case->id.').'
             .($closed ? "\nDocuments of this folder that are not open in this chat, each with its description. Open one with open_case_file when the answer needs it:\n".implode("\n", $closed) : '')
             .($bare ? "\nDocuments of this folder that are open and have no description yet, for describe_case_files: ".implode('; ', $bare) : '');
+    }
+
+    /**
+     * One question and its answer as they stand now. While the answer is being written this gives how far it has
+     * got, so that a page that was not there when the question was asked can follow it to the end.
+     */
+    public function turnState(Request $request, Chat $chat, ChatMessage $question): JsonResponse
+    {
+        $this->mine($request, $chat);
+        abort_unless($question->chat_id === $chat->id && $question->role === 'user', 404);
+
+        $next = $chat->messages()->where('id', '>', $question->id)->first();
+        $question->load('files');
+
+        return response()->json($this->turn($question, $next?->role === 'assistant' ? $next : null) + ['long' => $chat->isLong(Firm::archiveAfter())]);
+    }
+
+    /**
+     * Stops the answer that is being written in a chat. The request writing it sees this within a second or two,
+     * saves what it has written as the answer, and ends.
+     */
+    public function stop(Request $request, Chat $chat): JsonResponse
+    {
+        $this->mine($request, $chat);
+        $question = $chat->answering();
+
+        if ($question) {
+            DB::table('chat_messages')->where('id', $question->id)->update(['stop_asked' => true]);
+            ActivityLog::record('Chat', 'Stopped an answer', $chat->title, $request->user());
+        }
+
+        return response()->json(['stopping' => (bool) $question]);
     }
 
     /**
@@ -462,13 +563,23 @@ class ChatController extends Controller
      */
     private function turn(ChatMessage $question, ?ChatMessage $answer): array
     {
+        // With no answer yet, the question says whether one is being written right now.
+        $working = ! $answer && $question->working_at && $question->working_at->gt(LiveAnswer::cutoff());
+
         return [
             'id' => $question->id,
             'text' => $question->content,
             // A file that came with its case folder carries the folder's name.
             'files' => $question->files->map(fn (ChatFile $f) => $f->summary() + ['folder' => $f->pivot->folder])->all(),
-            'answer' => $answer?->content ?? '',
-            'error' => $answer ? $answer->error : 'This question was not answered. Ask it again.',
+            'answer' => $answer?->content ?? ($working ? (string) $question->so_far : ''),
+            'error' => $answer ? $answer->error : ($working ? null : 'This question was not answered. Ask it again.'),
+            // True while the answer is being written. Then "answer" is what has been written so far,
+            // and "doing" the last lines of what the assistant said it was working on.
+            'working' => $working,
+            'doing' => $working ? ($question->doing ?? []) : [],
+            'asked' => $question->created_at?->toIso8601String(),
+            // The person stopped this answer before it was finished.
+            'stopped' => $answer?->stop_reason === 'stopped',
             'cut' => in_array($answer?->stop_reason, ['max_tokens', 'model_context_window_exceeded'], true),
             // What the answer changed in cases, in their workflow or their notes, if anything.
             'changes' => $answer?->workflowChanges(),

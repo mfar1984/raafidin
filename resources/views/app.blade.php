@@ -133,7 +133,7 @@
       <button type="button" class="btn" id="new-chat">New chat</button>
     </div>
     <div class="thread" id="thread" aria-live="polite"></div>
-    <div class="slot-chat"><div class="blk"><div><div class="next" id="suggest" aria-label="Suggested next questions"></div><div id="slot-chat"></div></div></div></div>
+    <div class="slot-chat"><div class="blk"><div><div class="next" id="suggest" aria-label="Suggested next questions"></div><ol class="queue" id="queue" aria-label="Questions waiting to be sent" hidden></ol><div id="slot-chat"></div></div></div></div>
   </section>
 
   <!-- Search: chat history -->

@@ -7,12 +7,13 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 
-#[Fillable(['chat_id', 'role', 'content', 'part', 'archived_at', 'stop_reason', 'model', 'input_tokens', 'output_tokens', 'cache_read_tokens', 'cache_write_tokens', 'cost_usd', 'context', 'error', 'workflow_changes', 'context_tokens', 'library', 'bank', 'case_ids'])]
+#[Fillable(['chat_id', 'role', 'content', 'part', 'archived_at', 'stop_reason', 'model', 'input_tokens', 'output_tokens', 'cache_read_tokens', 'cache_write_tokens', 'cost_usd', 'context', 'error', 'workflow_changes', 'context_tokens', 'library', 'bank', 'case_ids', 'working_at', 'so_far', 'doing', 'stop_asked'])]
 class ChatMessage extends Model
 {
     protected function casts(): array
     {
-        return ['archived_at' => 'datetime', 'workflow_changes' => 'array', 'library' => 'array', 'bank' => 'array', 'case_ids' => 'array'];
+        return ['archived_at' => 'datetime', 'workflow_changes' => 'array', 'library' => 'array', 'bank' => 'array', 'case_ids' => 'array',
+            'working_at' => 'datetime', 'doing' => 'array', 'stop_asked' => 'boolean'];
     }
 
     /**

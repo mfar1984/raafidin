@@ -379,6 +379,27 @@ a.attached:hover { border-color: var(--ink); }
   background: linear-gradient(rgba(255, 255, 255, 0), var(--paper) 1.5rem);
 }
 
+/* Questions waiting in line while an answer is being written, right above the question box. */
+.queue { list-style: none; margin: 0 0 .6rem; padding: 0; display: grid; gap: .35rem; }
+.queue[hidden] { display: none; }
+.queued {
+  display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .6rem;
+  padding: .35rem .4rem .35rem .7rem;
+  background: var(--paper); border: 1px solid var(--line); border-radius: 10px; font-size: .92rem;
+}
+.queued.is-held { border-color: var(--ink); }
+.queued-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.queued small { color: var(--muted); font-size: .82rem; white-space: nowrap; }
+.queued-acts { display: inline-flex; flex: none; }
+.queued-acts .icon-btn { width: 1.9rem; height: 1.9rem; border-radius: 8px; }
+.queued-why { flex-basis: 100%; margin: 0 0 .2rem; color: var(--ink-2); font-size: .86rem; }
+/* A chat whose answer is being written shows a small beating dot in the list. */
+.p-list button.is-busy { position: relative; padding-right: 1.7rem; }
+.p-list button.is-busy::after {
+  content: ''; position: absolute; right: .65rem; top: 50%; width: .45rem; height: .45rem; margin-top: -.225rem;
+  border-radius: 50%; background: currentColor; animation: pulse 1s ease-in-out infinite;
+}
+
 .enter { animation: enter .3s ease-out both; }
 @keyframes enter { from { opacity: 0; transform: translateY(6px); } }
 
@@ -907,7 +928,7 @@ body.can-panel .rail .toggle { visibility: visible; }
   #view-chat { min-height: calc(100vh - 4.25rem); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .enter, .status i, .state.reading i, .holo::before, .holo > span { animation: none; }
+  .enter, .status i, .state.reading i, .holo::before, .holo > span, .p-list button.is-busy::after { animation: none; }
 }
 @media (max-width: 56rem) {
   body.has-panel .panel { display: none; }

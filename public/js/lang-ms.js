@@ -92,8 +92,29 @@
     'Reading the files and working out the answer. With this many files it can take several minutes.',
       'Membaca fail dan menyediakan jawapan. Dengan fail sebanyak ini, ia boleh mengambil masa beberapa minit.',
     'Working out the answer. A hard question can take a minute or more.', 'Menyediakan jawapan. Soalan yang sukar boleh mengambil masa seminit atau lebih.',
-    'The connection was lost before the answer finished. Reload the page to see what was saved.',
-      'Sambungan terputus sebelum jawapan selesai. Muat semula halaman untuk melihat apa yang telah disimpan.',
+    'Writing the answer', 'Menulis jawapan',
+    'Working out the answer', 'Menyediakan jawapan',
+    'Stopping this answer', 'Menghentikan jawapan ini',
+    'The server cannot be reached right now. The answer is still being written there; this page keeps trying.',
+      'Pelayan tidak dapat dihubungi sekarang. Jawapan masih ditulis di sana; halaman ini terus mencuba.',
+    'You stopped this answer here, before it was finished.', 'Anda menghentikan jawapan ini di sini, sebelum ia selesai.',
+    'You stopped this answer before anything was written.', 'Anda menghentikan jawapan ini sebelum apa-apa ditulis.',
+    'The answer could not be stopped. Your question is sent when it has finished.', 'Jawapan tidak dapat dihentikan. Soalan anda dihantar apabila ia selesai.',
+    'This chat is still writing its earlier answer. Ask again when that answer has finished, or stop it first.',
+      'Chat ini masih menulis jawapan terdahulu. Tanya semula apabila jawapan itu selesai, atau hentikannya dahulu.',
+    'The server stopped before this answer was finished. Ask it again.', 'Pelayan berhenti sebelum jawapan ini selesai. Tanya semula.',
+    'The server ran into a problem while writing this answer, so it is not finished. Ask it again. The details are in the server log.',
+      'Pelayan menghadapi masalah semasa menulis jawapan ini, jadi ia tidak selesai. Tanya semula. Butirannya ada dalam log pelayan.',
+    /* Questions waiting in line */
+    'Type your next question. Enter keeps it waiting, Ctrl+Enter sends it now.', 'Taip soalan seterusnya. Enter untuk menunggu giliran, Ctrl+Enter untuk hantar sekarang.',
+    'Keep this question waiting', 'Letak soalan ini dalam giliran',
+    'Questions waiting to be sent', 'Soalan yang menunggu untuk dihantar',
+    'Not sent', 'Tidak dihantar',
+    'Send now', 'Hantar sekarang',
+    'Send now and stop the answer being written', 'Hantar sekarang dan hentikan jawapan yang sedang ditulis',
+    'Put back in the question box', 'Kembalikan ke kotak soalan',
+    'Remove this question', 'Buang soalan ini',
+    'Send or clear what is in the question box first.', 'Hantar atau kosongkan dahulu apa yang ada dalam kotak soalan.',
     'The server could not be reached. Check the connection, then ask again.', 'Pelayan tidak dapat dihubungi. Semak sambungan, kemudian tanya semula.',
     'This question was not answered. Ask it again.', 'Soalan ini tidak dijawab. Tanya semula.',
     'Copy', 'Salin',
@@ -679,6 +700,7 @@
     'System', 'Sistem',
     /* What the log says happened */
     'Asked a question', 'Bertanya soalan',
+    'Stopped an answer', 'Menghentikan jawapan',
     'Archived the earlier part of a chat', 'Mengarkibkan bahagian awal chat',
     'Deleted a chat', 'Memadam chat',
     'Downloaded a draft', 'Memuat turun draf',
@@ -1226,6 +1248,9 @@
   });
   add('“([^”]+)” could not be deleted\\. Check the connection, then try again\\.', function (m) { return '“' + m[1] + '” tidak dapat dipadam. Semak sambungan, kemudian cuba lagi.'; });
   add('Save (\\d+) files? to a case folder', function (m) { return 'Simpan ' + m[1] + ' fail ke folder kes'; });
+  add('The answer in “(.+)” is ready\\.', function (m) { return 'Jawapan dalam “' + m[1] + '” sudah siap.'; });
+  add('The question in “(.+)” was not answered\\.', function (m) { return 'Soalan dalam “' + m[1] + '” tidak dijawab.'; });
+  add('A question waiting in “(.+)” was not sent\\. Open the chat to see why\\.', function (m) { return 'Soalan yang menunggu dalam “' + m[1] + '” tidak dihantar. Buka chat untuk melihat sebabnya.'; });
   add('(\\d+) folders?, (\\d+) files? selected', function (m) { return m[1] + ' folder, ' + m[2] + ' fail dipilih'; });
   add('(\\d+) of (\\d+)', function (m) { return m[1] + ' daripada ' + m[2]; });
   add('This also deletes (.+)\\. This cannot be undone\\.', function (m) {
@@ -1446,7 +1471,7 @@
   var doc = null, observer = null, threadEl = null, titleEl = null;
   var ATTRS = ['placeholder', 'title', 'aria-label'];
   /* Free text that people or Claude wrote: never looked at. */
-  var SKIP_CLASS = ['paper', 'draft-body', 'draft-title', 'h-title', 'file-link', 'chip', 'question', 's-name', 'out-name', 'note'];
+  var SKIP_CLASS = ['paper', 'draft-body', 'draft-title', 'h-title', 'file-link', 'chip', 'question', 'queued-text', 's-name', 'out-name', 'note'];
   /* The app's own labels inside the chat thread, used only when THREAD_UI is on. */
   var CHROME_CLASS = ['who', 'usage', 'turn-note', 'thread-wait', 'arch-bar', 'arch-end', 'draft-head', 'status', 'src-more', 'notes', 'ref', 'thought', 'wf-lines', 'wf-note', 'lib-title', 'lib-label'];
 

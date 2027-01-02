@@ -127,6 +127,10 @@ class ChatController extends Controller
             'file_ids.*' => ['integer', 'distinct'],
             'case_ids' => ['nullable', 'array', 'max:20'],
             'case_ids.*' => ['integer', 'distinct'],
+            // For a folder of which only some files were ticked: case id => the ids of those files.
+            'case_files' => ['nullable', 'array', 'max:20'],
+            'case_files.*' => ['array', 'max:1000'],
+            'case_files.*.*' => ['integer'],
         ], [
             'file_ids.max' => 'A question takes up to :max files. Remove some, then ask again.',
         ]);
@@ -166,9 +170,11 @@ class ChatController extends Controller
 
         // Case folders bring every file in them that this part of the chat does not hold yet. Where the firm has
         // the assistant open case files as needed, a file that already has a description stays closed instead.
+        // Where the person ticked only some files of a folder, those files come and the others do not.
         $lean = (bool) Firm::get('ai.lean');
         $folderOf = [];
         $cases = [];
+        $chosen = [];
         foreach ($data['case_ids'] ?? [] as $caseId) {
             $case = LegalCase::find($caseId);
 
@@ -177,11 +183,17 @@ class ChatController extends Controller
             }
 
             $cases[$case->id] = $case;
+            $only = isset($data['case_files'][$caseId]) ? array_map('intval', $data['case_files'][$caseId]) : null;
 
             foreach ($case->files()->reorder('id')->get() as $file) {
-                if (! $files->contains('id', $file->id) && ! $held->contains('id', $file->id) && ! ($lean && trim((string) $file->digest) !== '')) {
+                $wanted = $only === null ? ! ($lean && trim((string) $file->digest) !== '') : in_array($file->id, $only, true);
+
+                if ($wanted && ! $files->contains('id', $file->id) && ! $held->contains('id', $file->id)) {
                     $files->push($file);
                     $folderOf[$file->id] = $case->name;
+                    if ($only !== null) {
+                        $chosen[$case->id][] = $file->name;
+                    }
                 }
             }
         }
@@ -222,6 +234,12 @@ class ChatController extends Controller
         // With files opened as needed, each folder's closed documents are listed with their descriptions.
         foreach ($lean ? array_values($cases) : [] as $case) {
             $briefs[] = self::folderNote($case, $files, $held);
+        }
+        // Where only some files of a folder were ticked, the assistant is told which, so that it does not take
+        // the others as read. With files opened as needed it can open the others itself, so nothing is added.
+        foreach ($lean ? [] : $chosen as $caseId => $names) {
+            $briefs[] = 'Of the case folder "'.$cases[$caseId]->name.'", the lawyer brought only these documents into the chat with this question: '.implode('; ', $names)
+                .'. The other documents of the folder are not in the chat unless an earlier question brought them. Do not answer as if you had read them; where the answer needs one, name it so the lawyer can bring it in.';
         }
         $context = implode("\n\n", array_filter($briefs, fn (?string $brief) => $brief !== null && ! str_contains($told, $brief))) ?: null;
 

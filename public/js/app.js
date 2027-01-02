@@ -529,12 +529,14 @@
     try {
       /* The assistant may change a case's workflow, so what this screen has not saved yet goes first. */
       await Promise.all(cases.filter(c => c.timer).map(saveCase));
-      const res = await fetch('/chats/ask', { method: 'POST', credentials: 'same-origin', body: JSON.stringify({ text: text, chat_id: chat.id, file_ids: used.map(a => a.id), case_ids: folders.map(a => a.caseId) }),
+      const res = await fetch('/chats/ask', { method: 'POST', credentials: 'same-origin', body: JSON.stringify({ text: text, chat_id: chat.id, file_ids: used.map(a => a.id), case_ids: folders.map(a => a.caseId),
+        /* Of a folder where only some files were ticked, just those go. */
+        case_files: folders.filter(a => a.only).reduce((m, a) => { m[a.caseId] = a.only; return m; }, {}) }),
         headers: { 'Accept': 'application/json, text/event-stream', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrf } });
       if (res.status === 422) {
         const bad = await res.json();
         const errs = bad.errors || {};
-        sentBack = (errs.text || errs.file_ids || errs.case_ids || [])[0] || 'The question could not be sent. Shorten it, then ask again.';
+        sentBack = (errs.text || errs.file_ids || errs.case_ids || errs.case_files || [])[0] || 'The question could not be sent. Shorten it, then ask again.';
         finished = true;
       } else if (signedOut(res) || !(res.headers.get('content-type') || '').includes('text/event-stream')) {
         if (res.ok || signedOut(res)) { location.reload(); return; }
@@ -658,7 +660,7 @@
     const chip = el(open ? 'a' : 'span', 'attached' + (a.busy ? ' is-busy' : ''), a.thumb ? '' : svg(a.type === 'folder' ? ICON.folder : ICON.doc));
     if (open) { chip.href = '/chats/files/' + a.id; chip.target = '_blank'; chip.rel = 'noopener'; chip.title = 'Open ' + a.name; }
     if (a.thumb) { const im = el('img'); im.src = a.thumb; im.alt = ''; chip.append(im); }
-    const name = el('span'); name.textContent = a.busy ? 'Uploading ' + a.name + '…' : a.type === 'folder' ? a.name + ', ' + plural(a.count, 'file') : a.name;
+    const name = el('span'); name.textContent = a.busy ? 'Uploading ' + a.name + '…' : a.type === 'folder' ? a.name + ', ' + (a.only ? a.count + ' of ' : '') + plural(a.only ? a.of : a.count, 'file') : a.name;
     chip.append(name);
     if (onRemove) {
       const x = el('button'); x.type = 'button'; x.textContent = '×'; x.setAttribute('aria-label', 'Remove ' + a.name);
@@ -938,7 +940,10 @@
         catch (err) { toast('“' + f.name + '” could not be deleted. Check the connection, then try again.'); return; }
         const i = c.files.indexOf(f); if (i > -1) c.files.splice(i, 1);
         c.updated = new Date();
-        attachments.forEach(x => { if (x.type === 'folder' && x.caseId === c.id) x.count = c.files.length; });
+        attachments.forEach(x => {
+          if (x.type !== 'folder' || x.caseId !== c.id) return;
+          if (x.only) { x.only = x.only.filter(id => id !== f.id); x.count = x.only.length; x.of = c.files.length; } else x.count = c.files.length;
+        });
         attachments = attachments.filter(x => !(x.type === 'folder' && x.caseId === c.id && !x.count)); renderAttached(); sync();
         logEvent('Files', 'Deleted a file', c.name + ': ' + f.name);
         if (!views.kb.hidden) renderKb();
@@ -1524,36 +1529,89 @@
     if (e.target.id === 'bank-fchecked') { bankFind.checked = e.target.value; narrowBank(); }
   });
 
-  /* ---------- Import case folders: tick the cases to bring into the chat ---------- */
+  /* ---------- Import case folders: tick the cases to bring into the chat, or open one and tick its files ---------- */
   const pickDlg = $('#pick-dialog'), pickBody = $('#pick-body');
   const hasFolder = () => attachments.some(a => a.type === 'folder');
+  const pickFiles = k => k.files.filter(f => f.id);
+  /* A case folder as it is attached to a question. ids: the files that were ticked, or nothing for every file. */
+  function folderPick(k, ids) {
+    const all = pickFiles(k).length, a = { type: 'folder', caseId: k.id, name: k.name, count: all };
+    if (ids && ids.length < all) { a.only = ids; a.count = ids.length; a.of = all; }
+    return a;
+  }
+  /* The ticked files of each case, by case id, and the files the current part of the chat already holds. */
+  let pickSel = {}, pickHeld = new Set();
   function pickSync() {
-    const n = $$('input:checked', pickBody).length;
-    $('#pick-count').textContent = n ? plural(n, 'folder') + ' selected' : 'No folder selected';
-    $('#pick-clear').disabled = !n;
-    $('#pick-ok').disabled = !n && !hasFolder();
+    const on = cases.filter(k => pickSel[k.id] && pickSel[k.id].size), files = on.reduce((n, k) => n + pickSel[k.id].size, 0);
+    $('#pick-count').textContent = on.length ? plural(on.length, 'folder') + ', ' + plural(files, 'file') + ' selected' : 'No folder selected';
+    $('#pick-clear').disabled = !on.length;
+    $('#pick-ok').disabled = !on.length && !hasFolder();
+  }
+  /* The tick of a folder and its count follow the files ticked in it: all, some or none. */
+  function pickPaint(k) {
+    const n = pickSel[k.id].size, all = pickFiles(k).length, box = $('#pk-' + k.id);
+    box.checked = n > 0 && n === all; box.indeterminate = n > 0 && n < all;
+    $('#pkn-' + k.id).textContent = !all ? 'No files yet' : n && n < all ? n + ' of ' + all : all;
+  }
+  function pickFileList(k) {
+    return '<ul class="pick-files">' + pickFiles(k).map(f =>
+      '<li><label class="check"><input type="checkbox" data-case="' + k.id + '" value="' + f.id + '"' + (pickSel[k.id].has(f.id) ? ' checked' : '') + '>' +
+      '<span><span class="pf-name">' + esc(f.name) + '</span><small>' + [f.pages ? plural(f.pages, 'page') : '', esc(f.size || ''), relDay(f.added)].filter(Boolean).map(x => '<span>' + x + '</span>').join('') + '</small></span></label>' +
+      (pickHeld.has(f.id) ? '<span class="tag soft">Already in this chat</span>' : '') +
+      '<a class="file-link" href="/chats/files/' + f.id + '" target="_blank" rel="noopener" aria-label="Open ' + esc(f.name) + '">Open</a></li>').join('') + '</ul>';
   }
   function openPicker() {
+    pickSel = {}; pickHeld = new Set();
+    (current ? current.turns : []).forEach(t => t.used.forEach(u => (u.type === 'folder' ? u.files || [] : [u]).forEach(a => { if (a.id) pickHeld.add(a.id); })));
+    cases.forEach(k => {
+      const a = attachments.find(x => x.type === 'folder' && x.caseId === k.id), ids = pickFiles(k).map(f => f.id);
+      pickSel[k.id] = new Set(!a ? [] : a.only ? a.only.filter(id => ids.includes(id)) : ids);
+    });
     pickBody.innerHTML = cases.length
-      ? '<table class="tbl"><thead><tr><th aria-label="Select"></th><th>Case</th><th class="opt">Case number</th><th>Files</th><th class="opt">Last updated</th></tr></thead><tbody>' +
+      ? '<table class="tbl"><thead><tr><th aria-label="Select"></th><th>Case</th><th class="opt">Case number</th><th>Files</th><th class="opt">Last updated</th><th aria-label="Choose files"></th></tr></thead><tbody>' +
         cases.map(k => {
-          const on = attachments.some(a => a.type === 'folder' && a.caseId === k.id);
-          return '<tr><td><input type="checkbox" id="pk-' + k.id + '" value="' + k.id + '"' + (k.files.length ? '' : ' disabled') + (on ? ' checked' : '') + '></td>' +
+          const has = pickFiles(k).length;
+          return '<tr><td><input type="checkbox" id="pk-' + k.id + '" value="' + k.id + '"' + (has ? '' : ' disabled') + '></td>' +
             '<td><label for="pk-' + k.id + '">' + esc(k.name) + '</label><span class="row-sub">' + esc(k.client || 'Client not set') + '</span></td>' +
-            '<td class="tight opt">' + esc(k.number || 'Not set') + '</td><td class="tight">' + (k.files.length || 'No files yet') + '</td><td class="tight opt">' + relDay(k.updated) + '</td></tr>';
+            '<td class="tight opt">' + esc(k.number || 'Not set') + '</td><td class="tight" id="pkn-' + k.id + '"></td><td class="tight opt">' + relDay(k.updated) + '</td>' +
+            '<td class="acts">' + (has ? '<button type="button" class="btn pick-toggle" data-pick="' + k.id + '" aria-expanded="false" aria-controls="pkf-' + k.id + '"><span>Choose files</span>' + svg(ICON.chev) + '</button>' : '') + '</td></tr>' +
+            '<tr class="pick-sub" id="pkf-' + k.id + '" hidden><td></td><td colspan="5"></td></tr>';
         }).join('') + '</tbody></table>'
       : '<p class="empty">' + (casesState === 'ready' ? 'No cases yet. Register a case under Case first, then add its documents in My knowledge base.' : casesState === 'failed' ? 'The cases could not be loaded. Check the connection, then reload the page.' : 'Loading the cases…') + '</p>';
+    cases.forEach(pickPaint);
     pickSync();
     pickDlg.showModal();
   }
-  pickBody.addEventListener('change', pickSync);
-  $('#pick-clear').addEventListener('click', () => { $$('input:checked', pickBody).forEach(i => { i.checked = false; }); pickSync(); });
+  pickBody.addEventListener('change', e => {
+    const i = e.target; if (i.type !== 'checkbox') return;
+    const k = cases.find(x => x.id === +(i.dataset.case || i.value)); if (!k) return;
+    if (i.dataset.case) { if (i.checked) pickSel[k.id].add(+i.value); else pickSel[k.id].delete(+i.value); }
+    else {
+      pickSel[k.id] = new Set(i.checked ? pickFiles(k).map(f => f.id) : []);
+      $$('input[data-case="' + k.id + '"]', pickBody).forEach(x => { x.checked = i.checked; });
+    }
+    pickPaint(k); pickSync();
+  });
+  /* Opens a folder in place, to show its files. The list is drawn the first time it is opened. */
+  pickBody.addEventListener('click', e => {
+    const b = e.target.closest('[data-pick]'); if (!b) return;
+    const k = cases.find(x => x.id === +b.dataset.pick), row = $('#pkf-' + b.dataset.pick); if (!k || !row) return;
+    const open = row.hidden;
+    if (open && !row.lastChild.children.length) row.lastChild.innerHTML = pickFileList(k);
+    row.hidden = !open;
+    b.setAttribute('aria-expanded', String(open));
+    b.firstChild.textContent = open ? 'Hide files' : 'Choose files';
+  });
+  $('#pick-clear').addEventListener('click', () => {
+    cases.forEach(k => { pickSel[k.id] = new Set(); pickPaint(k); });
+    $$('input[data-case]', pickBody).forEach(i => { i.checked = false; });
+    pickSync();
+  });
   $('#pick-cancel').addEventListener('click', () => pickDlg.close());
   $('#pick-form').addEventListener('submit', e => {
     e.preventDefault();
-    const ids = $$('input:checked', pickBody).map(i => +i.value);
     attachments = attachments.filter(a => a.type !== 'folder');
-    cases.filter(k => ids.includes(k.id)).forEach(k => attachments.push({ type: 'folder', caseId: k.id, name: k.name, count: k.files.filter(f => f.id).length }));
+    cases.filter(k => pickSel[k.id] && pickSel[k.id].size).forEach(k => attachments.push(folderPick(k, pickFiles(k).map(f => f.id).filter(id => pickSel[k.id].has(id)))));
     renderAttached(); sync();
     pickDlg.close();
     input.focus();

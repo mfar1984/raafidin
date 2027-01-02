@@ -167,7 +167,10 @@
 
     /* Import case folders */
     'Import case folders', 'Import folder kes',
-    'The assistant reads every file in the folders you tick. Nothing is uploaded again.', 'Pembantu membaca setiap fail dalam folder yang anda tandakan. Tiada apa-apa yang dimuat naik semula.',
+    'Tick a folder to bring every file in it, or choose its files one by one. Nothing is uploaded again.', 'Tandakan folder untuk membawa semua fail di dalamnya, atau pilih failnya satu demi satu. Tiada apa-apa yang dimuat naik semula.',
+    'Choose files', 'Pilih fail',
+    'Hide files', 'Sembunyi fail',
+    'Already in this chat', 'Sudah ada dalam chat ini',
     'Clear', 'Kosongkan',
     'Select', 'Pilih',
     'No folder selected', 'Tiada folder dipilih',
@@ -1165,6 +1168,7 @@
   /* Attaching files */
   add('Uploading “([^”]+)” to the case folder…', function (m) { return 'Memuat naik “' + m[1] + '” ke folder kes…'; });
   add('Uploading (.+)…', function (m) { return 'Memuat naik ' + m[1] + '…'; });
+  add('(.+), (\\d+) of (\\d+) files?', function (m) { return m[1] + ', ' + m[2] + ' daripada ' + m[3] + ' fail'; });
   add('(.+), (\\d+) files?', function (m) { return m[1] + ', ' + m[2] + ' fail'; });
   add('“([^”]+)” is already attached\\.', function (m) { return '“' + m[1] + '” sudah dilampirkan.'; });
   add('Not added: (“[^”]+”(?:, “[^”]+”)*)\\.', function (m) { return 'Tidak ditambah: ' + m[1] + '.'; });
@@ -1222,7 +1226,8 @@
   });
   add('“([^”]+)” could not be deleted\\. Check the connection, then try again\\.', function (m) { return '“' + m[1] + '” tidak dapat dipadam. Semak sambungan, kemudian cuba lagi.'; });
   add('Save (\\d+) files? to a case folder', function (m) { return 'Simpan ' + m[1] + ' fail ke folder kes'; });
-  add('(\\d+) folders? selected', function (m) { return m[1] + ' folder dipilih'; });
+  add('(\\d+) folders?, (\\d+) files? selected', function (m) { return m[1] + ' folder, ' + m[2] + ' fail dipilih'; });
+  add('(\\d+) of (\\d+)', function (m) { return m[1] + ' daripada ' + m[2]; });
   add('This also deletes (.+)\\. This cannot be undone\\.', function (m) {
     var parts = m[1].split(/, | and /), out = [], i, p, x;
     for (i = 0; i < parts.length; i++) {

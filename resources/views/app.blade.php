@@ -648,7 +648,7 @@
   <dialog class="dialog wide" id="pick-dialog" aria-labelledby="pick-title">
     <form id="pick-form">
       <h2 id="pick-title">Import case folders</h2>
-      <p class="hint">The assistant reads every file in the folders you tick. Nothing is uploaded again.</p>
+      <p class="hint">Tick a folder to bring every file in it, or choose its files one by one. Nothing is uploaded again.</p>
       <div id="pick-body"></div>
       <div class="pick-foot">
         <span class="count" id="pick-count"></span>

@@ -258,6 +258,40 @@ class CasesTest extends TestCase
         $this->actingAs($this->user())->get('/chats/files/'.$kept->id)->assertNotFound();
     }
 
+    public function test_only_the_files_ticked_in_a_folder_reach_the_assistant(): void
+    {
+        $user = $this->user();
+        $this->assistant();
+        $id = $this->newCase($user);
+        $claim = $this->addFile($user, $id, 'claim.txt', 'The claim is for RM 50,000.')->json('id');
+        $this->addFile($user, $id, 'defence.txt', 'The defence denies the debt.');
+        $reply = $this->addFile($user, $id, 'reply.txt', 'The reply joins issue.')->json('id');
+
+        // A file of another case cannot be slipped in with this folder.
+        $other = $this->newCase($user, 'Tenancy dispute');
+        $lease = $this->addFile($user, $other, 'lease.txt', 'The lease runs for three years.')->json('id');
+
+        $this->postJson('/chats/ask', ['text' => 'What is claimed?', 'case_ids' => [$id], 'case_files' => [$id => [$claim, $lease]]])->assertOk()->streamedContent();
+
+        $this->assertSame(['claim.txt'], $this->sentNames(0));
+        $this->assertStringContainsString('brought only these documents into the chat with this question: claim.txt.', $this->sent[0]['context']);
+
+        // A second file of the folder is brought later: the first is already in the chat.
+        $chat = Chat::where('user_id', $user->id)->firstOrFail();
+        $this->postJson('/chats/ask', ['text' => 'And the reply?', 'chat_id' => $chat->id, 'case_ids' => [$id], 'case_files' => [$id => [$claim, $reply]]])->assertOk()->streamedContent();
+
+        $this->assertSame(['reply.txt'], $this->sentNames(2));
+        $this->assertStringContainsString('this question: reply.txt.', $this->sent[2]['context']);
+
+        // The whole folder afterwards brings what is left, and nothing is said about a choice.
+        $this->postJson('/chats/ask', ['text' => 'And the defence?', 'chat_id' => $chat->id, 'case_ids' => [$id]])->assertOk()->streamedContent();
+
+        $this->assertSame(['defence.txt'], $this->sentNames(4));
+        $this->assertStringNotContainsString('brought only these documents', (string) ($this->sent[4]['context'] ?? ''));
+
+        $this->postJson('/chats/ask', ['text' => 'Q', 'case_ids' => [$id], 'case_files' => [$id => ['x']]])->assertStatus(422);
+    }
+
     public function test_the_case_details_go_to_the_assistant_with_the_folder(): void
     {
         $user = $this->user();

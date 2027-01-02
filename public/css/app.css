@@ -515,10 +515,28 @@ body.can-panel .rail .toggle { visibility: visible; }
 
 /* ---------- Case picker ---------- */
 .dialog.wide { width: min(46rem, calc(100vw - 2rem)); }
-#pick-body { max-height: 50vh; overflow: auto; }
+#pick-body { max-height: 58vh; overflow: auto; }
+#pick-body td[id^="pkn-"] { min-width: 4.75rem; }
 .dialog .tbl { margin-top: 1rem; }
 .dialog .tbl label { margin: 0; font-size: inherit; cursor: pointer; }
 .tbl input[type="checkbox"] { width: 1.1rem; height: 1.1rem; margin: .2rem 0 0; accent-color: #000; }
+/* A folder opens in place to show its files, each with its own tick. */
+.pick-toggle { display: inline-flex; align-items: center; gap: .35rem; height: 2rem; padding: 0 .65rem 0 .8rem; font-size: .82rem; white-space: nowrap; }
+.pick-toggle svg { width: .95rem; height: .95rem; transition: transform .15s; }
+.pick-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+.tbl tr:has(+ .pick-sub:not([hidden])) td { border-bottom-color: transparent; }
+.tbl .pick-sub td { padding-top: 0; }
+.pick-files { margin: 0; padding: .25rem .9rem; list-style: none; background: var(--wash); border-radius: 10px; }
+.pick-files li { display: flex; align-items: center; gap: .75rem; padding: .55rem 0; }
+.pick-files li + li { border-top: 1px solid var(--line); }
+.dialog .pick-files label.check { flex: 1; min-width: 0; margin: 0; font-size: .9rem; font-weight: 500; cursor: pointer; }
+.pick-files .check > span { min-width: 0; }
+.pick-files .pf-name { display: block; overflow-wrap: anywhere; }
+.pick-files small { display: flex; flex-wrap: wrap; gap: 0 .75rem; color: var(--muted); font-size: .8rem; font-weight: 400; }
+.pick-files .tag, .pick-files .file-link { flex: none; font-size: .8rem; }
+.pick-files .file-link { font-weight: 600; }
+@media (prefers-reduced-motion: reduce) { .pick-toggle svg { transition: none; } }
+@media (max-width: 34rem) { .pick-toggle span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } .pick-toggle { padding: 0 .5rem; } }
 .pick-foot { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-top: 1.25rem; }
 .pick-foot .count { flex: 1 1 8rem; font-size: .9rem; color: var(--ink-2); }
 .pick-foot .btn { height: 2.75rem; padding: 0 1.1rem; }

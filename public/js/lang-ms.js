@@ -452,6 +452,18 @@
     'Could not be checked', 'Tidak dapat disemak',
     'Checked at the publisher', 'Disemak di laman penerbit',
     'Federal Acts, the laws of Sabah and the laws of Sarawak, kept on the firm’s server.', 'Akta Persekutuan, undang-undang Sabah dan undang-undang Sarawak, disimpan di pelayan firma.',
+    /* Chat history as a table, and Home's list of what each case needs next */
+    'All chats', 'Semua chat',
+    'Questions', 'Soalan',
+    'Open a past chat to carry on where you stopped. The search looks at the titles and at the questions asked in each chat.', 'Buka chat lama untuk sambung dari tempat anda berhenti. Carian melihat tajuk dan soalan yang ditanya dalam setiap chat.',
+    'Last asked', 'Kali terakhir ditanya',
+    'Earlier part archived', 'Bahagian awal diarkibkan',
+    'Due next', 'Perlu dibuat seterusnya',
+    'All cases', 'Semua kes',
+    'The next step of each case, the most pressing first.', 'Langkah seterusnya bagi setiap kes, yang paling mendesak dahulu.',
+    'No case is registered yet. Register one under Case, and its next step and deadline appear here.', 'Belum ada kes didaftarkan. Daftarkan satu di bawah Kes, dan langkah seterusnya serta tarikh akhirnya akan muncul di sini.',
+    'No workflow chosen yet', 'Aliran kerja belum dipilih',
+    'Ask about this case', 'Tanya tentang kes ini',
     'Company information', 'Maklumat firma',
     'Appears on the letters, drafts and messages the assistant writes.', 'Dipaparkan pada surat, draf dan mesej yang ditulis oleh pembantu.',
     'Firm name', 'Nama firma',
@@ -1569,6 +1581,10 @@
   add('(\\d+) of (\\d+) details filled', function (m) { return m[1] + ' daripada ' + m[2] + ' butiran diisi'; });
   add('(\\d+) not checked yet', function (m) { return m[1] + ' belum disemak'; });
   add('(\\d+) changed at the publisher', function (m) { return m[1] + ' berubah di laman penerbit'; });
+  add('(\\d+) of (\\d+) chats?', function (m) { return m[1] + ' daripada ' + m[2] + ' chat'; });
+  add('(\\d+) chats?', function (m) { return m[1] + ' chat'; });
+  add('(\\d+) cases? overdue\\.', function (m) { return m[1] + ' kes lewat.'; });
+  add('(\\d+) more under Case\\.', function (m) { return m[1] + ' lagi di bawah Kes.'; });
   add('Law check (\\d+)%', function (m) { return 'Semakan ' + m[1] + '%'; });
   add('The law library has been checked: (\\d+) laws? changed at the publisher\\. Settings, AI lists them\\.', function (m) { return 'Pustaka undang-undang telah disemak: ' + m[1] + ' undang-undang berubah di laman penerbit. Tetapan, AI menyenaraikannya.'; });
   add('Checked against the publisher’s website on ' + DATE + ': the file this text was taken from is still the one published\\.', function (m) { return 'Disemak dengan laman web penerbit pada ' + date(m[1]) + ': fail tempat teks ini diambil masih fail yang diterbitkan.'; });

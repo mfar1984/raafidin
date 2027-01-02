@@ -1138,3 +1138,42 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; color:
   .kb-tiles button { padding: .7rem .9rem .8rem; }
   .kt-num { font-size: 1.5rem; }
 }
+
+/* ----- Chat history at full width: one table, grouped by day ----- */
+#view-search { min-height: 100vh; background: var(--wash); }
+.hist-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1.5rem; margin-top: 1.25rem; }
+.hist-bar .field { flex: 1 1 18rem; max-width: 40rem; height: 2.9rem; margin-top: 0; border-radius: 10px; }
+.hist-bar .field input { font-size: 1rem; }
+.hist-count { color: var(--muted); font-size: .9rem; }
+.hist-tbl .grp th { padding: 1.4rem 1rem .45rem; background: none; border-bottom: 1px solid var(--line); border-radius: 0; color: var(--muted); font-size: .8rem; font-weight: 600; text-align: left; }
+.hist-tbl tbody tr.grp:hover { background: none; }
+.hist-tbl .acts .icon-btn + .icon-btn { margin-left: .35rem; }
+#history { overflow-x: auto; }
+@container (max-width: 34rem) { .hist-tbl .acts [data-chat] { display: none; } .tbl.band.hist-tbl td.main { min-width: 0; } .hist-tbl th, .hist-tbl td { padding-inline: .6rem; } .hist-tbl .grp th { padding-inline: .6rem; } }
+
+/* ----- Home on a wide screen: the question, and beside it what each case needs next ----- */
+.home-page { grid-template-columns: minmax(0, var(--text)); justify-content: center; }
+.home-side { margin-top: 3rem; padding: 1.35rem 1.5rem 1.1rem; background: var(--ink); border-radius: 16px; color: #fff; }
+.home-side :focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.hs-head { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; }
+.hs-head h2 { font: 600 1.1rem/1.3 var(--sans); }
+.hs-head button { padding: 0; border: 0; background: none; color: #fff; font: inherit; font-size: .86rem; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.hs-sub, .hs-note, .hs-more { margin-top: .3rem; color: #BDBDBD; font-size: .88rem; line-height: 1.5; }
+.hs-note { margin: .8rem 0 .4rem; }
+.hs-more { margin: 0; padding: .8rem 0 .2rem; border-top: 1px solid rgba(255, 255, 255, .18); }
+.hs-list { list-style: none; margin: 1rem 0 0; padding: 0; }
+.hs-list li { display: flex; align-items: center; gap: .9rem; padding: .8rem 0; border-top: 1px solid rgba(255, 255, 255, .18); }
+.hs-case { flex: 1; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.hs-name { display: block; overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.hs-case:hover .hs-name { text-decoration: underline; text-underline-offset: 3px; }
+.hs-step { display: block; margin-top: .15rem; color: #DADADA; font-size: .88rem; }
+.hs-due { display: block; margin-top: .15rem; color: #A8A8A8; font-size: .82rem; }
+.hs-due b { display: inline-block; margin-right: .5rem; padding: .05rem .5rem; border-radius: 999px; background: #fff; color: #000; font-size: .74rem; font-weight: 600; }
+.hs-ask { display: inline-grid; place-items: center; flex: none; width: 2.3rem; height: 2.3rem; padding: 0; border: 1px solid rgba(255, 255, 255, .4); border-radius: 9px; background: none; color: #fff; cursor: pointer; }
+.hs-ask svg { width: 1.1rem; height: 1.1rem; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.hs-ask:hover:not(:disabled) { background: #fff; color: #000; }
+.hs-ask:disabled { opacity: .35; cursor: default; }
+@container (min-width: 58rem) {
+  .home-page { --text: clamp(30rem, 42cqi, 48rem); --margin: clamp(19rem, 28cqi, 30rem); --gap: clamp(2rem, 6cqi, 6rem); grid-template-columns: minmax(0, var(--text)) var(--margin); align-items: start; }
+  .home-side { margin-top: .4rem; }
+}

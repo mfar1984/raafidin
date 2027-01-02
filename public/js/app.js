@@ -89,7 +89,7 @@
     $$('.rail button').forEach(b => {
       if (b.dataset.view === railName) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
     });
-    if (name === 'home') $('#slot-home').append(composer, fineprint);
+    if (name === 'home') { $('#slot-home').append(composer, fineprint); renderHomeSide(); }
     if (name === 'chat') $('#slot-chat').append(composer, fineprint);
     const side = name === 'home' || name === 'chat';
     document.body.classList.toggle('can-panel', side);
@@ -1234,21 +1234,24 @@
   let historyAsk = 0, historyTimer = 0;
   function drawHistory(hits, raw) {
     const box = $('#history'), empty = $('#search-empty');
-    box.innerHTML = '';
+    const all = chats.filter(c => c.id).length;
+    const filesOf = c => c.loaded ? chatFiles(c).length : c.files;
+    let rows = '';
     ['Today', 'Yesterday', 'Previous 7 days', 'Earlier'].forEach(g => {
       const list = hits.filter(c => groupOf(c.at) === g);
       if (!list.length) return;
-      const sec = el('section', 'hist-group'); const h = el('h2'); h.textContent = g; const ul = el('ul', 'hist');
-      list.forEach(c => {
-        const sub = plural(c.questions, 'question') + (c.archived ? ', earlier part archived' : '');
-        const li = el('li'); const b = el('button'); b.type = 'button'; b.dataset.chat = c.id;
-        b.innerHTML = '<span><span class="h-title">' + esc(c.title) + '</span><span class="h-sub">' + esc(sub) + '</span></span><span class="row-meta">' + fmtDate(c.at) + '</span>';
-        const del = el('button', 'icon-btn', svg(GLYPH.bin)); del.type = 'button'; del.dataset.del = c.id;
-        del.setAttribute('aria-label', 'Delete ' + c.title); del.title = 'Delete this chat';
-        li.append(b, del); ul.append(li);
-      });
-      sec.append(h, ul); box.append(sec);
+      rows += '<tr class="grp"><th colspan="5" scope="colgroup">' + g + '</th></tr>' + list.map(c => {
+        const at = new Date(c.at), near = g === 'Today' || g === 'Yesterday';
+        return '<tr><td class="main"><button type="button" class="link" data-chat="' + c.id + '">' + esc(c.title) + '</button>' +
+          (c.archived ? '<span class="row-sub">Earlier part archived</span>' : '') + '</td>' +
+          '<td class="tight opt">' + c.questions + '</td><td class="tight opt">' + (filesOf(c) || 'None') + '</td>' +
+          '<td class="tight">' + (near ? clock(at) : fmtDate(at)) + '</td>' +
+          '<td class="acts">' + iconBtn('chat', c.id, 'edit', 'Open ' + esc(c.title), c.id) +
+          '<button type="button" class="icon-btn" data-del="' + c.id + '" aria-label="Delete ' + esc(c.title) + '" title="Delete this chat">' + svg(GLYPH.bin) + '</button></td></tr>';
+      }).join('');
     });
+    box.innerHTML = rows ? '<table class="tbl band hist-tbl"><thead><tr><th>Chat</th><th class="opt">Questions</th><th class="opt">Files</th><th>Last asked</th><th class="acts">Action</th></tr></thead><tbody>' + rows + '</tbody></table>' : '';
+    $('#search-count').textContent = !all ? '' : raw ? hits.length + ' of ' + plural(all, 'chat') : plural(all, 'chat');
     empty.hidden = !!hits.length;
     if (!hits.length) empty.textContent = chats.length
       ? 'No past chat matches “' + raw + '”. Try a word from the question you asked.'
@@ -1269,6 +1272,38 @@
     }, 250);
   }
   $('#search-input').addEventListener('input', renderHistory);
+  $('#search-new').addEventListener('click', () => newChat());
+
+  /* ---------- Home: beside the question, the next step of each case, the most pressing first ---------- */
+  function renderHomeSide() {
+    const box = $('#home-side');
+    const head = '<div class="hs-head"><h2>Due next</h2><button type="button" data-h="cases">All cases</button></div>';
+    if (casesState !== 'ready') { box.innerHTML = head + '<p class="hs-note">' + (casesState === 'failed' ? 'The cases could not be loaded. Check the connection, then reload the page.' : 'Loading the cases…') + '</p>'; return; }
+    if (!cases.length) { box.innerHTML = head + '<p class="hs-note">No case is registered yet. Register one under Case, and its next step and deadline appear here.</p>'; return; }
+    const rows = cases.filter(c => c.id).map(c => {
+      const f = c.flow, st = f ? nextStep(f) : null, d = st ? dueOf(f, st) : null, late = !!st && overdue(f, st);
+      /* Overdue first, then the nearest deadline, then steps with no date, then cases with nothing open. */
+      return { c: c, f: f, st: st, late: late, rank: late ? 0 : d && d.date ? 1 : st ? 2 : f ? 4 : 3, when: d && d.date ? +new Date(d.date) : 0 };
+    }).sort((x, y) => x.rank - y.rank || x.when - y.when);
+    const shown = rows.slice(0, 6), late = rows.filter(r => r.late).length;
+    box.innerHTML = head +
+      '<p class="hs-sub">' + (late ? '<span>' + plural(late, 'case') + ' overdue.</span> ' : '') + '<span>The next step of each case, the most pressing first.</span></p><ul class="hs-list">' +
+      shown.map(r => {
+        const ready = r.c.files.filter(x => x.id).length;
+        return '<li><button type="button" class="hs-case" data-h="open" data-id="' + r.c.id + '"><span class="hs-name">' + esc(r.c.name) + '</span>' +
+          '<span class="hs-step">' + (r.st ? esc(r.st.name) : r.f ? 'All steps done' : 'No workflow chosen yet') + '</span>' +
+          (r.st ? '<span class="hs-due">' + (r.late ? '<b>Overdue</b>' : '') + esc(dueText(r.f, r.st)) + '</span>' : '') + '</button>' +
+          '<button type="button" class="hs-ask" data-h="ask" data-id="' + r.c.id + '" aria-label="Ask about ' + esc(r.c.name) + '" title="Ask about this case"' + (ready ? '' : ' disabled') + '>' + svg(ICON.folder) + '</button></li>';
+      }).join('') + '</ul>' +
+      (rows.length > shown.length ? '<p class="hs-more">' + (rows.length - shown.length) + ' more under Case.</p>' : '');
+  }
+  $('#home-side').addEventListener('click', e => {
+    const b = e.target.closest('[data-h]'); if (!b) return;
+    const c = cases.find(x => x.id === +b.dataset.id);
+    if (b.dataset.h === 'cases') { caseView = { name: 'list' }; show('case'); renderCases(); window.scrollTo(0, 0); }
+    if (b.dataset.h === 'open' && c) openCase(c.id);
+    if (b.dataset.h === 'ask' && c) { newChat(); addAttachment({ type: 'folder', caseId: c.id, name: c.name, count: c.files.filter(f => f.id).length }); input.focus(); }
+  });
 
   /* ---------- Drafts: copy, download as a Word file, fold away ---------- */
   function draftEl(d) {
@@ -2723,6 +2758,7 @@
     }
     if (!views['case'].hidden) renderCases();
     if (!views.kb.hidden) renderKb();
+    if (!views.home.hidden) renderHomeSide();
     if (!views.settings.hidden && !tplBody.hidden) renderTemplates();
   }
 

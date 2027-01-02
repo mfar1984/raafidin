@@ -72,8 +72,8 @@
 
   <!-- Home: start a chat -->
   <section id="view-home" aria-label="Home">
-    <div class="page">
-      <div>
+    <div class="page home-page">
+      <div class="home-main">
         <h1 class="home-title">Ask a question about Malaysian law</h1>
         <p class="lede">Answers come from Claude’s knowledge of Malaysian Acts and court decisions, and from the files you attach. The source is named beside every point, so you can check it.</p>
 
@@ -122,6 +122,7 @@
           </ul>
         </div>
       </div>
+      <aside class="home-side" id="home-side" aria-label="The next step of each case"></aside>
     </div>
   </section>
 
@@ -142,16 +143,22 @@
 
   <!-- Search: chat history -->
   <section id="view-search" aria-label="Chat history" hidden>
-    <div class="page simple">
+    <div class="page simple wide full">
       <div>
         <h1 class="view-title">Chat history</h1>
-        <p class="lede">Open a past chat to carry on where you stopped.</p>
-        <label class="field">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-          <input type="search" id="search-input" placeholder="Search your past chats" aria-label="Search your past chats">
-        </label>
-        <div id="history"></div>
-        <p class="empty" id="search-empty" hidden></p>
+        <div class="card"><div class="card-pad">
+          <div class="card-head"><div><h2>All chats</h2><p>Open a past chat to carry on where you stopped. The search looks at the titles and at the questions asked in each chat.</p></div>
+            <button type="button" class="btn-solid" id="search-new">New chat</button></div>
+          <div class="hist-bar">
+            <label class="field">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+              <input type="search" id="search-input" placeholder="Search your past chats" aria-label="Search your past chats">
+            </label>
+            <p class="hist-count" id="search-count" role="status"></p>
+          </div>
+          <div id="history"></div>
+          <p class="empty" id="search-empty" hidden></p>
+        </div></div>
       </div>
     </div>
   </section>

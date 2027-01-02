@@ -3,7 +3,7 @@
 namespace App\Assistant;
 
 /**
- * Several sets of tools offered together. Each set has a name (cases, workflow, bundles, notes, files, library, guides, bank, templates),
+ * Several sets of tools offered together. Each set has a name (cases, workflow, bundles, folder, notes, files, library, guides, bank, templates),
  * which the chat screen uses to say what the assistant is doing.
  */
 class ToolBox implements Tools

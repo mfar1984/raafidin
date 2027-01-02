@@ -62,6 +62,7 @@ TEXT;
         $text = $this->register($messages, $tools)
             .$this->workflow($messages, $tools)
             .$this->bundles($messages, $tools)
+            .$this->folder($messages, $tools)
             .$this->templates($messages, $tools)
             .$this->memory($messages, $tools)
             .($names ? 'Files that reached the assistant in this chat: '.implode(', ', $names).".\n\n" : '')
@@ -115,6 +116,40 @@ TEXT;
         $tools->settled();
 
         return "The sample assistant registered a case to show how it works:\n\n".implode("\n", $said)."\n\n";
+    }
+
+    /**
+     * So that tidying a case folder can be tried without a key. A question with the word "duplicate" or "pendua" in it,
+     * in a chat with a case, compares the files of the folder and removes the extra copy of each identical set.
+     *
+     * @param  list<array<string, mixed>>  $messages
+     */
+    private function folder(array $messages, ?Tools $tools): string
+    {
+        $last = $messages[array_key_last($messages)] ?? [];
+        $told = implode("\n", array_filter(array_column($messages, 'context')));
+
+        if (! $tools || ! in_array('remove_case_files', array_column($tools->definitions(), 'name'), true)
+            || ! preg_match('/\b(duplicates?|pendua)\b/i', (string) ($last['content'] ?? '')) || ! preg_match_all('/^Case id: (\d+)$/m', $told, $found)) {
+            return '';
+        }
+
+        $case = (int) end($found[1]);
+        $listed = $tools->run('compare_case_files', ['case_id' => $case])['text'];
+        $said = ['- '.mb_substr(preg_replace('/\s+/', ' ', $listed), 0, 300)];
+
+        // Of each identical set every file but the first goes.
+        $extra = [];
+        foreach (preg_match_all('/^- (\[file \d+\].+)$/m', $listed, $sets) ? $sets[1] : [] as $set) {
+            preg_match_all('/\[file (\d+)\]/', $set, $ids);
+            array_push($extra, ...array_map('intval', array_slice($ids[1], 1)));
+        }
+        if ($extra) {
+            $said[] = '- '.$tools->run('remove_case_files', ['case_id' => $case, 'file_ids' => $extra])['text'];
+        }
+        $tools->settled();
+
+        return "The sample assistant looked for duplicates in the case folder:\n\n".implode("\n", $said)."\n\n";
     }
 
     /**

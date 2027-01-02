@@ -674,13 +674,13 @@
             if (chat.stopping) sendStop(chat);
           } else if (event === 'thinking') {
             if (!chat.stopping) live.thinking(data.title);
-          } else if (event === 'workflow' || event === 'notes' || event === 'library' || event === 'files' || event === 'guides' || event === 'bank' || event === 'templates' || event === 'bundles' || event === 'cases') {
+          } else if (event === 'workflow' || event === 'notes' || event === 'library' || event === 'files' || event === 'guides' || event === 'bank' || event === 'templates' || event === 'bundles' || event === 'cases' || event === 'folder') {
             /* The assistant used one of its tools: it changed a case's workflow or notes (the case as it now stands,
                or one line saying what was changed), looked something up in the law library, opened a file, or read a guide. */
             if (data.cases) { takeCases(data.cases); return; }
             /* The firm's templates as they now stand, after the assistant changed them. */
             if (data.templates) { takeTemplates(data.templates); return; }
-            if (data.line) live.tool((event === 'workflow' ? 'Workflow: ' : event === 'notes' ? 'Case notes: ' : event === 'templates' ? 'Templates: ' : event === 'bundles' ? 'Bundles: ' : event === 'cases' ? 'Cases: ' : '') + data.line);
+            if (data.line) live.tool((event === 'workflow' ? 'Workflow: ' : event === 'notes' ? 'Case notes: ' : event === 'templates' ? 'Templates: ' : event === 'bundles' ? 'Bundles: ' : event === 'cases' ? 'Cases: ' : event === 'folder' ? 'Case folder: ' : '') + data.line);
           } else if (event === 'text') {
             t.answer += data.text;
             live.wrote();
@@ -1326,6 +1326,15 @@
         '<p class="wf-note">' + (ch.undone ? 'Undone. The case is no longer in the register, and its documents are back in this chat.' : 'Check the client, the role and the workflow on the Case screen. This chat is now about the case.') + '</p>';
       return box;
     }
+    if (ch.kind === 'files') {
+      /* Files the assistant took out of a case folder. They are kept for a while, so they can be put back. */
+      box.innerHTML = '<div class="draft-head">' + svg(ICON.folder) + '<span class="wf-title">' + (ch.undone ? 'Files put back: ' : 'Files removed: ') + esc(ch.name) + '</span>' +
+        '<button type="button" data-w="open" data-kind="files" data-id="' + ch.case + '">Open the case folder</button>' +
+        (ch.undone ? '' : '<button type="button" data-w="undo" data-kind="files" data-id="' + ch.case + '">Undo</button>') + '</div>' +
+        '<ul class="wf-lines">' + ch.lines.map(l => '<li>' + esc(l) + '</li>').join('') + '</ul>' +
+        '<p class="wf-note">' + (ch.undone ? 'Undone. The files are back in the case folder.' : 'Kept for 30 days, so the files can be put back until then. A chat that already used a file keeps its copy.') + '</p>';
+      return box;
+    }
     if (ch.kind === 'bundles') {
       box.innerHTML = '<div class="draft-head">' + svg(ICON.doc) + '<span class="wf-title">' + (ch.undone ? 'Bundle changes undone: ' : 'Bundles changed: ') + esc(ch.name) + '</span>' +
         '<button type="button" data-w="open" data-kind="bundles" data-id="' + ch.case + '">Open the bundles</button>' +
@@ -1398,6 +1407,20 @@
         if (current === chat && box.isConnected) paintAnswer(box.closest('.turn'), t, false);
         toast('The registration was undone.');
       }, 'Undo registration');
+      return;
+    }
+    if (kind === 'files') {
+      if (!cases.some(c => c.id === id)) { toast('This case is no longer in the register.'); return; }
+      if (btn.dataset.w === 'open') { kbNotes = []; show('kb'); kbView = { name: 'case', id: id }; renderKb(); window.scrollTo(0, 0); return; }
+      const gone = (t.changes || []).find(x => x.case === id && x.kind === 'files');
+      if (!gone || !chat || !t.id) return;
+      askConfirm('Put these files back?', plural(gone.lines.length, 'file') + ' that this answer removed ' + (gone.lines.length === 1 ? 'goes' : 'go') + ' back into the folder of “' + gone.name + '”.', async () => {
+        const r = await callJson('POST', '/chats/' + chat.id + '/turns/' + t.id + '/undo', { case: id, kind: 'files' });
+        if (!r.ok) { toast(firstError(r, 'The files could not be put back. Check the connection, then try again.')); return; }
+        t.changes = r.data.changes; takeCases(r.data.cases);
+        if (current === chat && box.isConnected) paintAnswer(box.closest('.turn'), t, false);
+        toast('The files are back in the case folder.');
+      }, 'Put back');
       return;
     }
     if (btn.dataset.w === 'open') {

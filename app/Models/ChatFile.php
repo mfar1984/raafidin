@@ -11,9 +11,32 @@ use Illuminate\Support\Facades\Storage;
 /**
  * A file someone attached to a question or put in a case folder. Kept in private storage, never under public/.
  */
-#[Fillable(['user_id', 'name', 'kind', 'size', 'path', 'sent_path', 'sent_mime', 'sent_size', 'pages', 'legal_case_id', 'digest'])]
+#[Fillable(['user_id', 'name', 'kind', 'size', 'path', 'sent_path', 'sent_mime', 'sent_size', 'pages', 'legal_case_id', 'digest', 'removed_from', 'removed_at'])]
 class ChatFile extends Model
 {
+    /** How long a file the assistant took out of a case folder is kept, so that it can be put back. */
+    public const KEEP_DAYS = 30;
+
+    protected function casts(): array
+    {
+        return ['removed_at' => 'datetime'];
+    }
+
+    /**
+     * Deletes for good the files the assistant took out of case folders longer ago than they are kept.
+     * One that a chat used stays with that chat, like any file taken out of a folder.
+     */
+    public static function purgeRemoved(): void
+    {
+        foreach (self::whereNotNull('removed_at')->where('removed_at', '<', now()->subDays(self::KEEP_DAYS))->get() as $file) {
+            if ($file->messages()->exists()) {
+                $file->update(['removed_from' => null, 'removed_at' => null]);
+            } else {
+                $file->deleteWithContents();
+            }
+        }
+    }
+
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);

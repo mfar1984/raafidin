@@ -8,6 +8,7 @@ use App\Assistant\CaseTools;
 use App\Assistant\AssistantError;
 use App\Assistant\Cost;
 use App\Assistant\FileTools;
+use App\Assistant\FolderTools;
 use App\Assistant\GuideTools;
 use App\Assistant\LawTools;
 use App\Assistant\NoteTools;
@@ -285,6 +286,9 @@ class ChatController extends Controller
         $sets = ['cases' => $registrar = new CaseTools($user, $chat, $question)];
         $sets['workflow'] = new WorkflowTools($cases, $user);
         $sets['bundles'] = new BundleTools($cases, $user);
+        // Tidying a case folder. What the assistant took out longer ago than it is kept goes for good now.
+        ChatFile::purgeRemoved();
+        $sets['folder'] = new FolderTools($cases, $user);
         if (Firm::get('ai.casenotes')) {
             $sets['notes'] = new NoteTools($cases, $user);
         }
@@ -369,7 +373,7 @@ class ChatController extends Controller
             $tools->listen(function (string $channel, array $event) use ($send, $live): void {
                 $send($channel, $event);
                 if (! empty($event['line'])) {
-                    $live->note(($channel === 'workflow' ? 'Workflow: ' : ($channel === 'notes' ? 'Case notes: ' : ($channel === 'templates' ? 'Templates: ' : ($channel === 'bundles' ? 'Bundles: ' : ($channel === 'cases' ? 'Cases: ' : ''))))).$event['line']);
+                    $live->note(($channel === 'workflow' ? 'Workflow: ' : ($channel === 'notes' ? 'Case notes: ' : ($channel === 'templates' ? 'Templates: ' : ($channel === 'bundles' ? 'Bundles: ' : ($channel === 'cases' ? 'Cases: ' : ($channel === 'folder' ? 'Case folder: ' : '')))))).$event['line']);
                 }
             });
 
@@ -512,7 +516,7 @@ class ChatController extends Controller
         abort_unless($answer && $answer->role === 'assistant' && $answer->workflow_changes, 404);
 
         // With a case named, only that case's changes are undone; with a kind, only its workflow or only its notes.
-        $asked = $request->validate(['case' => ['nullable', 'integer'], 'kind' => ['nullable', 'in:workflow,notes,templates,bundles,case']]);
+        $asked = $request->validate(['case' => ['nullable', 'integer'], 'kind' => ['nullable', 'in:workflow,notes,templates,bundles,case,files']]);
         $only = $asked['case'] ?? null;
         $kind = $asked['kind'] ?? null;
         $user = $request->user();
@@ -576,6 +580,28 @@ class ChatController extends Controller
 
             $case = LegalCase::find($change['case']);
 
+            // Files the assistant took out of the folder go back into it, as long as they are still kept.
+            if ($what === 'files') {
+                $back = $case && $case->openTo($user)
+                    ? ChatFile::whereKey($change['files'] ?? [])->where('removed_from', $case->id)->whereNull('legal_case_id')->get()
+                    : collect();
+
+                if ($back->isEmpty()) {
+                    $kept[] = $change['name'];
+                    $keptFiles = true;
+
+                    continue;
+                }
+
+                $back->each->update(['legal_case_id' => $case->id, 'removed_from' => null, 'removed_at' => null]);
+                $case->touch();
+                $changes[$n]['undone'] = true;
+                $restored[] = $case->id;
+                ActivityLog::record('Files', 'Undid the assistant’s removal of files', $case->name.': '.$back->count().' '.Str::plural('file', $back->count()), $user);
+
+                continue;
+            }
+
             $bundles = $what === 'bundles';
             $mark = $case ? ($notes ? CaseNotes::mark($case->notes) : ($bundles ? Bundles::mark($case->bundles) : Workflow::mark($case->flow))) : null;
 
@@ -604,13 +630,15 @@ class ChatController extends Controller
         if (! $restored && ! $removed && $templates === null) {
             throw ValidationException::withMessages(['changes' => ! $kept ? 'These changes were already undone.' : (! empty($keptCase)
                 ? 'Documents have been added to the folder of “'.implode('”, “', $kept).'” since this answer, so the registration cannot be undone here. Delete the case on the Case screen instead.'
+                : (! empty($keptFiles)
+                ? 'The files removed from “'.implode('”, “', $kept).'” are no longer kept, so they cannot be put back. Upload them to the case folder again.'
                 : (! empty($keptTemplates)
                 ? 'The templates have been changed since this answer, so the answer’s changes cannot be undone in one go. Change the templates in Settings instead.'
                 : (! empty($keptBundles)
                 ? 'The bundles of “'.implode('”, “', $kept).'” have been changed since this answer, so the answer’s changes cannot be undone in one go. Change the bundles on the Case screen instead.'
                 : (empty($keptNotes)
                 ? 'The workflow of “'.implode('”, “', $kept).'” has been changed since this answer, so the answer’s changes cannot be undone in one go. Change the steps on the Case screen instead.'
-                : 'The notes of “'.implode('”, “', $kept).'” have been changed since this answer, so the answer’s notes cannot be undone in one go. Change the notes on the Case screen instead.'))))]);
+                : 'The notes of “'.implode('”, “', $kept).'” have been changed since this answer, so the answer’s notes cannot be undone in one go. Change the notes on the Case screen instead.')))))]);
         }
 
         $answer->update(['workflow_changes' => $changes]);

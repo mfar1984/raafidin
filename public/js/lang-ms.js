@@ -266,6 +266,15 @@
     'No row is ticked as checked. Check each row against its document, then mark the bundle as final.', 'Tiada baris ditanda sebagai disemak. Semak setiap baris dengan dokumennya, kemudian tandakan ikatan sebagai muktamad.',
     'Undo these bundle changes?', 'Buat asal perubahan ikatan ini?',
     'Undo this registration?', 'Buat asal pendaftaran ini?',
+    'Put these files back?', 'Masukkan semula fail ini?',
+    'Put back', 'Masukkan semula',
+    'Open the case folder', 'Buka folder kes',
+    'The files are back in the case folder.', 'Fail telah dimasukkan semula ke folder kes.',
+    'The files could not be put back. Check the connection, then try again.', 'Fail tidak dapat dimasukkan semula. Semak sambungan, kemudian cuba lagi.',
+    'Undone. The files are back in the case folder.', 'Dibuat asal. Fail telah kembali ke folder kes.',
+    'Kept for 30 days, so the files can be put back until then. A chat that already used a file keeps its copy.', 'Disimpan selama 30 hari, jadi fail boleh dimasukkan semula sehingga itu. Chat yang sudah menggunakan fail itu mengekalkan salinannya.',
+    'The assistant removed a file from a case folder', 'Pembantu membuang fail daripada folder kes',
+    'Undid the assistant’s removal of files', 'Membuat asal pembuangan fail oleh pembantu',
     'Undo registration', 'Buat asal pendaftaran',
     'The registration was undone.', 'Pendaftaran telah dibuat asal.',
     'The registration could not be undone. Check the connection, then try again.', 'Pendaftaran tidak dapat dibuat asal. Semak sambungan, kemudian cuba lagi.',
@@ -1134,6 +1143,23 @@
   }
   add('“(.+\\.doc)” was downloaded with the names of this case filled in\\.( Fill in the blanks left in square brackets\\.)?( Then attach the signed copy to mark the step done\\.)?', function (m) {
     return '“' + m[1] + '” telah dimuat turun dengan nama kes ini sudah terisi.' + (m[2] ? ' Isi ruang kosong dalam kurungan siku.' : '') + (m[3] ? ' Kemudian lampirkan salinan bertandatangan untuk menandakan langkah selesai.' : '');
+  });
+  /* One line of what the assistant took out of a case folder. */
+  function folderLine(s) {
+    var m = /^Removed (“.+”) \((.+?)\), identical to (“.+”), which stays$/.exec(s);
+    if (m) return 'Membuang ' + m[1] + ' (' + m[2] + '), sama dengan ' + m[3] + ', yang kekal';
+    m = /^Removed (“.+”) \((.+?)\), at the lawyer’s request$/.exec(s);
+    return m ? 'Membuang ' + m[1] + ' (' + m[2] + '), atas permintaan peguam' : null;
+  }
+  add('(Removed “.+)', function (m) { return folderLine(m[1]); });
+  add('Case folder: (.+)', function (m) { var v = folderLine(m[1]); return v ? 'Folder kes: ' + v : null; });
+  add('Files removed: (.+)', function (m) { return 'Fail dibuang: ' + m[1]; });
+  add('Files put back: (.+)', function (m) { return 'Fail dimasukkan semula: ' + m[1]; });
+  add('(\\d+) files? that this answer removed (?:goes|go) back into the folder of “(.+)”\\.', function (m) {
+    return m[1] + ' fail yang dibuang oleh jawapan ini dimasukkan semula ke folder “' + m[2] + '”.';
+  });
+  add('The files removed from “(.+)” are no longer kept, so they cannot be put back\\. Upload them to the case folder again\\.', function (m) {
+    return 'Fail yang dibuang daripada “' + m[1] + '” tidak lagi disimpan, jadi tidak boleh dimasukkan semula. Muat naik semula ke folder kes.';
   });
   /* One line of what the assistant did when it registered a case. */
   function caseLine(s) {

@@ -158,7 +158,8 @@ class Chat extends Model
         $files = ChatFile::whereHas('messages', fn ($m) => $m->where('chat_id', $this->id))->get();
         $this->delete();
         foreach ($files as $file) {
-            if ($file->legal_case_id === null && ! $file->messages()->exists()) {
+            // (A file the assistant took out of a case folder is kept until it can no longer be put back.)
+            if ($file->legal_case_id === null && $file->removed_at === null && ! $file->messages()->exists()) {
                 $file->deleteWithContents();
             }
         }

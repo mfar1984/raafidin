@@ -154,6 +154,35 @@ class FirmTest extends TestCase
         $this->assertStringContainsString("- Address clients as tuan or puan.\n- Never name the other side's lawyer.", $prompt);
     }
 
+    public function test_what_the_firms_letters_carry_reaches_claude(): void
+    {
+        $admin = $this->admin();
+        $this->assertStringNotContainsString('Our ref', SystemPrompt::text());
+        $this->assertStringNotContainsString('is signed by', SystemPrompt::text());
+
+        $this->save($admin, 'general', [
+            'tagline' => 'Advocates & Solicitors', 'bc' => 'BC/S/000/2020', 'hours' => 'Monday to Friday, 9:00 AM to 5:30 PM', 'refformat' => ' SP/LIT/{year}/{no} ',
+            'signatory' => 'Sample Lawyer', 'signtitle' => 'Advocate & Solicitor', 'partners' => "Sample Lawyer, LL.B (Hons)\n\n  Second Sample Lawyer  ",
+        ])->assertOk()->assertJsonPath('settings.general.refformat', 'SP/LIT/{year}/{no}');
+
+        app()->forgetInstance('firm.settings');
+        $prompt = SystemPrompt::text();
+        $this->assertStringContainsString('line under the firm name Advocates & Solicitors', $prompt);
+        $this->assertStringContainsString('office hours Monday to Friday, 9:00 AM to 5:30 PM', $prompt);
+        $this->assertStringContainsString('Bar Council registration BC/S/000/2020', $prompt);
+        $this->assertStringContainsString("The lawyers named on the firm's letterhead: Sample Lawyer, LL.B (Hons); Second Sample Lawyer.", $prompt);
+        $this->assertStringContainsString('takes the form SP/LIT/{year}/{no}', $prompt);
+        $this->assertStringContainsString('is signed by Sample Lawyer, Advocate & Solicitor, unless', $prompt);
+
+        // A line that is too long is refused, and settings saved before these fields existed still load.
+        $this->save($admin, 'general', ['refformat' => str_repeat('x', 81)])->assertStatus(422);
+        app()->forgetInstance('firm.settings');
+        \App\Models\FirmSetting::updateOrCreate(['key' => 'general'], ['value' => ['firm' => 'Older & Co', 'phone' => '03-1234 5678']]);
+        app()->forgetInstance('firm.settings');
+        $this->assertSame('', Firm::get('general.signatory'));
+        $this->assertStringContainsString('telephone 03-1234 5678', SystemPrompt::text());
+    }
+
     public function test_the_model_chosen_on_the_ai_tab_is_the_one_asked(): void
     {
         $admin = $this->admin();

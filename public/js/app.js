@@ -3243,7 +3243,50 @@
       if (c.tagName === 'SELECT' && !Array.from(c.options).some(o => o.value === val)) c.add(new Option(k === 'archive' ? Math.round(+val * 1000).toLocaleString('en') + ' tokens (set on the server)' : k === 'timeout' ? val + ' minutes (set on the server)' : val, val));
       c.value = val;
     });
+    if (group === 'general') paintLetter();
   }
+  /* ---------- Settings, General: the letterhead beside the form ----------
+     A sketch of the firm's details as the assistant has them for a letter, redrawn as they are typed.
+     A detail that is not filled in shows in [square brackets], as it would in a draft. */
+  const LETTER_NEEDS = [['firm', 'Firm name'], ['tagline', 'Line under the firm name'], ['bc', 'BC registration no.'], ['addr', 'Address'], ['postcode', 'Postcode'], ['city', 'City'], ['state', 'State'],
+    ['phone', 'Phone number'], ['email', 'Email address'], ['refformat', 'The firm’s reference'], ['signatory', 'Letters are signed by'], ['signtitle', 'Title under the signature']];
+  function paintLetter() {
+    const sheet = $('#s-sheet'); if (!sheet) return;
+    const v = k => { const c = $('#s-' + k); return c ? c.value.trim() : ''; };
+    const or = (text, gap) => text ? esc(text) : '<span class="gap">[' + gap + ']</span>';
+    const row = (label, text) => text ? '<dt>' + label + '</dt><dd>' + esc(text) + '</dd>' : '';
+    const town = [v('postcode'), v('city')].filter(Boolean).join(' ');
+    const place = [v('addr'), town, v('state')].filter(Boolean);
+    const people = v('partners').split(/\n/).map(x => x.trim()).filter(Boolean);
+    const now = new Date();
+    const ref = v('refformat').replace(/\{year\}/gi, now.getFullYear()).replace(/\{(no|number)\}/gi, '001');
+    const reach = row('Tel', v('phone')) + row('Fax', v('fax')) + row('Email', v('email')) + row('Web', v('web').replace(/^https?:\/\//, ''));
+    const foot = [['BC reg. no.', v('bc')], ['SST reg. no.', v('sst')], ['TIN', v('tin')]].filter(x => x[1]).map(x => '<span>' + x[0] + ' ' + esc(x[1]) + '</span>').join('');
+    sheet.innerHTML =
+      '<div class="lh-name">' + or(v('firm'), 'Firm name') + '</div>' +
+      '<div class="lh-tag">' + or(v('tagline'), 'Line under the firm name') + '</div>' +
+      '<div class="lh-rule"></div>' +
+      '<div class="lh-cols"><div>' + (place.length ? place.map(esc).join('<br>') : '<span class="gap">[Address]</span>') + '</div>' +
+        '<dl>' + (reach || '<dt></dt><dd><span class="gap">[Phone number]</span></dd>') + '</dl></div>' +
+      (people.length ? '<div class="lh-people">' + people.slice(0, 12).map(n => '<span>' + esc(n) + '</span>').join('') + '</div>' : '') +
+      '<dl class="lh-ref"><dt>Our ref</dt><dd>' + or(ref, 'The firm’s reference') + '</dd><dt>Date</dt><dd>' + esc(dateIn(now, $('#s-datefmt').value)) + '</dd></dl>' +
+      '<div class="lh-body"><i style="width:34%"></i><i></i><i></i><i style="width:88%"></i><i style="width:61%"></i></div>' +
+      '<div class="lh-sign">Yours faithfully,<b>' + or(v('signatory'), 'Name of the signatory') + '</b>' + (v('signtitle') ? esc(v('signtitle')) : '<span class="gap">[Title]</span>') + '</div>' +
+      '<div class="lh-foot">' + foot + '</div>';
+    const missing = LETTER_NEEDS.filter(n => !v(n[0])), have = LETTER_NEEDS.length - missing.length;
+    $('#s-profile').innerHTML =
+      '<div class="p-line"><b>Firm profile</b><span>' + have + ' of ' + LETTER_NEEDS.length + ' details filled</span></div>' +
+      '<div class="meter" role="img" aria-label="' + have + ' of ' + LETTER_NEEDS.length + ' details filled"><i style="width:' + Math.round(have / LETTER_NEEDS.length * 100) + '%"></i></div>' +
+      (missing.length ? '<div class="p-missing">' + missing.map(n => '<button type="button" data-go="s-' + n[0] + '">' + n[1] + '</button>').join('') + '</div>' +
+        '<p class="help">Not filled in yet. Press one to go to its field.</p>'
+        : '<p class="help">The assistant has every detail a letter needs.</p>');
+  }
+  $('#set-general').addEventListener('input', paintLetter);
+  $('#set-general').addEventListener('change', paintLetter);
+  $('#s-profile').addEventListener('click', e => {
+    const b = e.target.closest('[data-go]'); if (!b) return;
+    const c = $('#' + b.dataset.go); c.scrollIntoView({ block: 'center', behavior: 'smooth' }); c.focus({ preventScroll: true });
+  });
   function readForm(group) {
     const out = {};
     Object.keys(settings[group]).forEach(k => {

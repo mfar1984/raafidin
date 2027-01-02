@@ -285,10 +285,23 @@ TEXT;
 
         $place = implode(', ', array_filter([$g['addr'], trim($g['postcode'].' '.$g['city']), $g['state']]));
         $reach = array_filter([
-            'address' => $place, 'telephone' => $g['phone'], 'fax' => $g['fax'], 'email' => $g['email'], 'WhatsApp' => $g['wa'], 'website' => $g['web'], 'contact person' => $g['person'],
+            'line under the firm name' => $g['tagline'] ?? '', 'address' => $place, 'telephone' => $g['phone'], 'fax' => $g['fax'], 'email' => $g['email'], 'WhatsApp' => $g['wa'],
+            'website' => $g['web'], 'contact person' => $g['person'], 'office hours' => $g['hours'] ?? '',
+            'Bar Council registration' => $g['bc'], 'SST registration' => $g['sst'],
         ]);
         if ($reach) {
             $lines[] = 'The firm\'s details, for letterheads and sign-offs: '.implode('; ', array_map(fn ($k, $v) => $k.' '.$v, array_keys($reach), $reach)).'. Use only these; put anything else you would need in [square brackets].';
+        }
+
+        $people = array_values(array_filter(array_map('trim', preg_split('/\R/', (string) ($g['partners'] ?? '')) ?: [])));
+        if ($people) {
+            $lines[] = 'The lawyers named on the firm\'s letterhead: '.implode('; ', $people).'.';
+        }
+        if (($g['refformat'] ?? '') !== '') {
+            $lines[] = 'The firm\'s reference on a letter ("Our ref") takes the form '.$g['refformat'].': write the year for {year}, and leave the running number as [number] unless the person or the case gives it.';
+        }
+        if (($g['signatory'] ?? '') !== '') {
+            $lines[] = 'A letter from the firm is signed by '.$g['signatory'].(($g['signtitle'] ?? '') !== '' ? ', '.$g['signtitle'] : '').', unless the person names another signatory.';
         }
 
         $lines[] = 'Write dates as '.['long' => '31 December 2026', 'dmy' => '31/12/2026', 'iso' => '2026-12-31'][$g['datefmt']].' in drafts, unless the kind of document has its own form.';

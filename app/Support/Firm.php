@@ -31,6 +31,8 @@ class Firm
                 'firm' => config('app.name'), 'bc' => '', 'sst' => '', 'tin' => '', 'type' => '',
                 'addr' => '', 'postcode' => '', 'city' => '', 'state' => '',
                 'email' => '', 'phone' => '', 'fax' => '', 'wa' => '', 'person' => '', 'web' => '',
+                // What the letterhead and the foot of a letter carry.
+                'tagline' => '', 'hours' => '', 'refformat' => '', 'signatory' => '', 'signtitle' => '', 'partners' => '',
                 'tz' => 'kl', 'datefmt' => 'long', 'timefmt' => '12', 'week' => 'mon', 'lang' => 'en',
             ],
             'security' => [
@@ -73,6 +75,9 @@ class Firm
                 'addr' => $text(300), 'postcode' => $text(10), 'city' => $text(80), 'state' => $text(40),
                 'email' => ['present', 'nullable', 'email', 'max:200'], 'phone' => $text(40), 'fax' => $text(40), 'wa' => $text(40),
                 'person' => $text(120), 'web' => $text(200),
+                'tagline' => ['sometimes', 'nullable', 'string', 'max:120'], 'hours' => ['sometimes', 'nullable', 'string', 'max:120'],
+                'refformat' => ['sometimes', 'nullable', 'string', 'max:80'], 'signatory' => ['sometimes', 'nullable', 'string', 'max:120'],
+                'signtitle' => ['sometimes', 'nullable', 'string', 'max:120'], 'partners' => ['sometimes', 'nullable', 'string', 'max:1200'],
                 'tz' => $one('kl', 'kch'), 'datefmt' => $one('long', 'dmy', 'iso'), 'timefmt' => $one('12', '24'), 'week' => $one('mon', 'sun'), 'lang' => $one('en', 'ms'),
             ],
             'security' => [

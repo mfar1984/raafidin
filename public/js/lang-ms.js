@@ -410,6 +410,39 @@
     'Templates', 'Templat',
     'The firm’s details, how to reach it, and how dates and times are shown.', 'Butiran firma, cara menghubunginya, serta cara tarikh dan masa dipaparkan.',
     'Only the people who look after the firm’s settings can change these.', 'Hanya pengguna yang menguruskan tetapan firma boleh mengubahnya.',
+    /* Settings, General: the letterhead beside the form, and the fields it draws on */
+    'Line under the firm name', 'Baris di bawah nama firma',
+    'For example, Advocates & Solicitors', 'Contohnya, Peguambela & Peguamcara',
+    'How the firm describes itself on its letterhead.', 'Cara firma memperkenalkan dirinya pada kepala surat.',
+    'Office hours', 'Waktu pejabat',
+    'For example, Monday to Friday, 9:00 AM to 5:30 PM', 'Contohnya, Isnin hingga Jumaat, 9:00 AM hingga 5:30 PM',
+    'Letters and documents', 'Surat dan dokumen',
+    'How the assistant heads and signs the letters it drafts for the firm.', 'Cara pembantu mengepalai dan menandatangani surat yang didrafnya untuk firma.',
+    'The firm’s reference', 'Rujukan firma',
+    'For example, ARM/LIT/{year}/{no}', 'Contohnya, ARM/LIT/{year}/{no}',
+    'The form of “Our ref” on a letter. {year} becomes the year; {no} is left for you to fill in.', 'Bentuk “Ruj. kami” pada surat. {year} menjadi tahun; {no} dibiarkan untuk anda isi.',
+    'Letters are signed by', 'Surat ditandatangani oleh',
+    'The name under a letter, unless the draft is for someone else.', 'Nama di bawah surat, kecuali draf itu untuk orang lain.',
+    'Title under the signature', 'Jawatan di bawah tandatangan',
+    'For example, Advocate & Solicitor', 'Contohnya, Peguambela & Peguamcara',
+    'Lawyers named on the letterhead', 'Peguam yang dinamakan pada kepala surat',
+    'One name on each line, with qualifications if the letterhead shows them', 'Satu nama pada setiap baris, dengan kelayakan jika kepala surat memaparkannya',
+    'Letterhead', 'Kepala surat',
+    'Letterhead preview', 'Pratonton kepala surat',
+    'The details the assistant has for a letter, as you type them. One it does not have appears in [square brackets] in its drafts.',
+      'Butiran yang ada pada pembantu untuk sepucuk surat, semasa anda menaipnya. Butiran yang tiada padanya muncul dalam [kurungan siku] dalam drafnya.',
+    'Firm profile', 'Profil firma',
+    'Not filled in yet. Press one to go to its field.', 'Belum diisi. Tekan satu untuk pergi ke medannya.',
+    'The assistant has every detail a letter needs.', 'Pembantu mempunyai setiap butiran yang diperlukan oleh sepucuk surat.',
+    '[Firm name]', '[Nama firma]',
+    '[Line under the firm name]', '[Baris di bawah nama firma]',
+    '[Address]', '[Alamat]',
+    '[Phone number]', '[Nombor telefon]',
+    '[The firm’s reference]', '[Rujukan firma]',
+    '[Name of the signatory]', '[Nama penandatangan]',
+    '[Title]', '[Jawatan]',
+    'Our ref', 'Ruj. kami',
+    'Yours faithfully,', 'Yang benar,',
     'Company information', 'Maklumat firma',
     'Appears on the letters, drafts and messages the assistant writes.', 'Dipaparkan pada surat, draf dan mesej yang ditulis oleh pembantu.',
     'Firm name', 'Nama firma',
@@ -1524,6 +1557,7 @@
     return (m[1] ? 'Kira-kira ' + (m[1] === 'a minute' ? 'seminit' : m[1].replace(' minutes', ' minit')) + ' lagi. ' : '') +
       'Laman web penerbit ditanya secara perlahan, seperti yang dimintanya. Anda boleh meneruskan kerja lain: semakan terus berjalan, dan bar sisi menunjukkan kemajuannya.';
   });
+  add('(\\d+) of (\\d+) details filled', function (m) { return m[1] + ' daripada ' + m[2] + ' butiran diisi'; });
   add('Law check (\\d+)%', function (m) { return 'Semakan ' + m[1] + '%'; });
   add('The law library has been checked: (\\d+) laws? changed at the publisher\\. Settings, AI lists them\\.', function (m) { return 'Pustaka undang-undang telah disemak: ' + m[1] + ' undang-undang berubah di laman penerbit. Tetapan, AI menyenaraikannya.'; });
   add('Checked against the publisher’s website on ' + DATE + ': the file this text was taken from is still the one published\\.', function (m) { return 'Disemak dengan laman web penerbit pada ' + date(m[1]) + ': fail tempat teks ini diambil masih fail yang diterbitkan.'; });

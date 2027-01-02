@@ -201,11 +201,14 @@
       <form class="set-panel" id="set-general" role="tabpanel" aria-labelledby="tab-general" novalidate autocomplete="off">
         <div class="card-head"><div><h2>General</h2><p>The firm’s details, how to reach it, and how dates and times are shown.</p></div></div>
         <p class="set-lock" hidden>Only the people who look after the firm’s settings can change these.</p>
+        <div class="set-split">
+          <div class="set-main">
         <section class="set-sec">
           <div class="set-head"><h3>Company information</h3><p>Appears on the letters, drafts and messages the assistant writes.</p></div>
           <div class="set-grid">
             <div class="f wide"><label for="s-firm">Firm name <span class="req" aria-hidden="true">*</span></label><input id="s-firm" type="text" required data-msg="Enter the firm name." value="A.R Majidi &amp; Co"></div>
             <div class="f"><label for="s-bc">BC registration no.</label><input id="s-bc" type="text"><p class="help">The firm’s Bar Council registration.</p></div>
+            <div class="f wide"><label for="s-tagline">Line under the firm name</label><input id="s-tagline" type="text" maxlength="120" placeholder="For example, Advocates &amp; Solicitors"><p class="help">How the firm describes itself on its letterhead.</p></div>
             <div class="f"><label for="s-sst">SST registration no.</label><input id="s-sst" type="text" placeholder="For example, W10-1808-32000000"></div>
             <div class="f"><label for="s-tin">Tax identification no. (TIN)</label><input id="s-tin" type="text"><p class="help">Needed on e-Invoices.</p></div>
             <div class="f"><label for="s-type">Type of firm</label><select id="s-type"><option value="" selected>Choose a type</option><option value="sole">Sole proprietorship</option><option value="partnership">Partnership</option><option value="llp">Limited liability partnership</option></select></div>
@@ -224,6 +227,16 @@
             <div class="f"><label for="s-wa">WhatsApp no.</label><input id="s-wa" type="tel" placeholder="For example, 012-345 6789"><p class="help">Used in messages drafted for clients.</p></div>
             <div class="f"><label for="s-person">Contact person</label><input id="s-person" type="text"><p class="help">The name clients should ask for.</p></div>
             <div class="f"><label for="s-web">Website</label><input id="s-web" type="url" placeholder="For example, https://yourfirm.com"></div>
+            <div class="f"><label for="s-hours">Office hours</label><input id="s-hours" type="text" maxlength="120" placeholder="For example, Monday to Friday, 9:00 AM to 5:30 PM"><p class="help">Used in messages drafted for clients.</p></div>
+          </div>
+        </section>
+        <section class="set-sec">
+          <div class="set-head"><h3>Letters and documents</h3><p>How the assistant heads and signs the letters it drafts for the firm.</p></div>
+          <div class="set-grid">
+            <div class="f"><label for="s-refformat">The firm’s reference</label><input id="s-refformat" type="text" maxlength="80" placeholder="For example, ARM/LIT/{year}/{no}"><p class="help">The form of “Our ref” on a letter. {year} becomes the year; {no} is left for you to fill in.</p></div>
+            <div class="f"><label for="s-signatory">Letters are signed by</label><input id="s-signatory" type="text" maxlength="120"><p class="help">The name under a letter, unless the draft is for someone else.</p></div>
+            <div class="f"><label for="s-signtitle">Title under the signature</label><input id="s-signtitle" type="text" maxlength="120" placeholder="For example, Advocate &amp; Solicitor"></div>
+            <div class="f wide"><label for="s-partners">Lawyers named on the letterhead</label><textarea id="s-partners" maxlength="1200" placeholder="One name on each line, with qualifications if the letterhead shows them"></textarea></div>
           </div>
         </section>
         <section class="set-sec">
@@ -249,11 +262,19 @@
             <div class="f"><label for="s-lang">Interface language</label><select id="s-lang"><option value="en" selected>English</option><option value="ms">Bahasa Malaysia</option></select><p class="help">Applies to everyone, the next time each person opens the app.</p></div>
           </div>
         </section>
+          </div>
+          <aside class="set-aside" aria-label="Letterhead preview">
+            <div class="aside-head"><h3>Letterhead</h3><p>The details the assistant has for a letter, as you type them. One it does not have appears in [square brackets] in its drafts.</p></div>
+            <div class="profile" id="s-profile"></div>
+            <div class="sheet" id="s-sheet" aria-live="off"></div>
+          </aside>
+        </div>
         <div class="set-save"><button type="submit" class="btn-solid">Save changes</button><span class="set-status" role="status"></span><span class="req-note">* Required</span></div>
       </form>
 
       <form class="set-panel" id="set-security" role="tabpanel" aria-labelledby="tab-security" novalidate autocomplete="off" hidden>
         <div class="card-head"><div><h2>Security</h2><p>Sign-in rules, who can open what, backups and maintenance.</p></div></div>
+        <div class="set-cols">
         <section class="set-sec" data-own>
           <div class="set-head"><h3>Your sign-in</h3><p>These are yours alone. They take effect at once, without Save.</p></div>
           <div class="set-grid">
@@ -296,12 +317,14 @@
             <p class="wide"><span class="t-name">Version 1.0</span><span class="t-help">Chats, cases, files, people and settings are kept in the firm’s own database on this server.</span></p>
           </div>
         </section>
+        </div>
         <div class="set-save"><button type="submit" class="btn-solid">Save changes</button><span class="set-status" role="status"></span></div>
       </form>
 
       <form class="set-panel" id="set-ai" role="tabpanel" aria-labelledby="tab-ai" novalidate autocomplete="off" hidden>
         <div class="card-head"><div><h2>AI</h2><p>The model behind the assistant, what it may answer, and the working rules it follows.</p></div></div>
         <p class="set-lock" hidden>Only the people who look after the firm’s settings can change these.</p>
+        <div class="set-cols">
         <section class="set-sec">
           <div class="set-head"><h3>Connection</h3><p>The AI service behind the assistant.</p></div>
           <div class="set-grid">
@@ -357,6 +380,7 @@
             <label class="tg wide"><span><span class="t-name">Keep files with the chat</span><span class="t-help">Always on. Every image and file pasted or uploaded is stored in the chat’s folder in My knowledge base.</span></span><input type="checkbox" class="switch" id="s-keepfiles" data-name="Keep files with the chat" checked disabled></label>
           </div>
         </section>
+        </div>
         <div class="set-save"><button type="submit" class="btn-solid">Save changes</button><span class="set-status" role="status"></span></div>
       </form>
 

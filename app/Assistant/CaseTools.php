@@ -13,14 +13,16 @@ use App\Support\Templates;
 use App\Support\Workflow;
 use App\Support\WorkflowRefused;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 /**
  * Lets the assistant register a case in the firm's register: the client, the court, the workflow the case follows,
- * and the documents of the chat that belong in its folder.
+ * and the documents of the chat that belong in its folder. It can also put documents of the chat into the folder
+ * of a case that is already in the register.
  *
  * The case is registered under the name of the person who asked, joins the cases of the chat at once, and is kept
- * in a list with the answer, so the person can see what was registered and undo it.
+ * in a list with the answer, so the person can see what was registered, or put in a folder, and undo it.
  */
 class CaseTools implements Tools
 {
@@ -33,7 +35,13 @@ class CaseTools implements Tools
     /** @var array<int, array{name: string, lines: list<string>, files: list<int>}> The cases registered, by id. */
     private array $made = [];
 
-    /** @var array<int, true> The cases registered since the last call to settled(). */
+    /** The most documents one call puts in a folder. */
+    private const FILED = 30;
+
+    /** @var array<int, array{name: string, lines: list<string>, files: list<int>, names: array<int, string>}> The documents put in the folders of cases that were already in the register, by case id. names: what each was called before. */
+    private array $filed = [];
+
+    /** @var array<int, true> The cases registered, or given documents, since the last call to settled(). */
     private array $fresh = [];
 
     /** @var (callable(array<string, mixed>): void)|null */
@@ -95,6 +103,17 @@ class CaseTools implements Tools
                     'files' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'The documents the lawyer attached in this chat that belong to this matter, by their exact file names. They are put in the case folder. Leave out a document that is about something else.'],
                 ], 'required' => ['name']],
             ],
+            [
+                'name' => 'add_files_to_case',
+                'description' => 'Puts documents the lawyer attached in this chat into the folder of a case that is already in the firm\'s register, so that they are kept with the case and can be linked to a workflow step or put in a bundle. Use it when the lawyer asks you to file, save or keep an attached document with a case, and when the lawyer asks you to link an attached document to a step of a case: it must be in the folder first. The case can be one of this chat or any case from list_cases. A document can be given a clearer name as it goes in. A document that is already in that folder, byte for byte, is refused. What you put in is listed under your answer, where the lawyer can take it out again.',
+                'inputSchema' => ['type' => 'object', 'properties' => [
+                    'case_id' => ['type' => 'integer', 'description' => 'The case id, from the case details or from list_cases.'],
+                    'files' => ['type' => 'array', 'items' => ['type' => 'object', 'properties' => [
+                        'name' => ['type' => 'string', 'description' => 'The exact file name of a document attached in this chat that is not in a case folder yet.'],
+                        'save_as' => ['type' => 'string', 'description' => 'A new file name for it in the folder, where the present one says too little, in the way the folder already names its files. Keep the file extension. Leave out to keep the name.'],
+                    ], 'required' => ['name']], 'description' => 'The documents to put in the folder.'],
+                ], 'required' => ['case_id', 'files']],
+            ],
         ];
     }
 
@@ -109,6 +128,7 @@ class CaseTools implements Tools
                 'list_cases' => $this->listing($input),
                 'list_case_templates' => $this->templates($input),
                 'register_case' => $this->register($input),
+                'add_files_to_case' => $this->file($input),
                 default => throw new WorkflowRefused('There is no tool named '.$name.'.'),
             }, 'error' => false];
         } catch (WorkflowRefused $e) {
@@ -137,6 +157,9 @@ class CaseTools implements Tools
 
         foreach ($this->made as $id => $made) {
             $list[] = ['case' => $id, 'kind' => 'case', 'name' => $made['name'], 'lines' => $made['lines'], 'before' => null, 'after' => '', 'files' => $made['files'], 'undone' => false];
+        }
+        foreach ($this->filed as $id => $filed) {
+            $list[] = ['case' => $id, 'kind' => 'filed', 'name' => $filed['name'], 'lines' => $filed['lines'], 'before' => null, 'after' => '', 'files' => $filed['files'], 'names' => $filed['names'], 'undone' => false];
         }
 
         return $list;
@@ -294,6 +317,129 @@ class CaseTools implements Tools
         return implode('. ', $lines).'. Its case id is '.$case->id.'.'
             .($flow ? '' : ' No workflow was started: '.($template === null && ! $this->active() ? 'no template can be chosen yet.' : 'no template_id was given.').' The lawyer can choose one on the Case screen.')
             ."\n\nFrom now on the tools for the workflow, the bundles and the notes of this case can be used, with this case id.\n\n".$case->fresh()->brief();
+    }
+
+    /**
+     * Puts documents of the chat into the folder of a case that is already in the register.
+     *
+     * @param  array<string, mixed>  $in
+     */
+    private function file(array $in): string
+    {
+        $this->known($in, ['case_id', 'files']);
+
+        $id = $in['case_id'] ?? null;
+        $id = is_int($id) || (is_string($id) && ctype_digit($id)) ? (int) $id : 0;
+        $case = $id ? LegalCase::find($id) : null;
+
+        if (! $case || ! $case->openTo($this->user)) {
+            throw new WorkflowRefused('No case with that id is in the register. Call list_cases for the cases and their ids.');
+        }
+
+        $wanted = $in['files'] ?? null;
+        if (! is_array($wanted) || ! $wanted || count($wanted) > self::FILED) {
+            throw new WorkflowRefused('files is a list of 1 to '.self::FILED.' documents, each as {name, save_as}.');
+        }
+
+        // Each document with the name it will carry in the folder.
+        $going = [];
+        foreach ($wanted as $entry) {
+            if (! is_array($entry) || array_diff(array_keys($entry), ['name', 'save_as'])) {
+                throw new WorkflowRefused('Each entry of files is {name, save_as}: the file name as it was attached, and optionally a new name.');
+            }
+
+            foreach ($this->files([$entry['name'] ?? null]) as $file) {
+                $going[$file->id] = [$file, self::savedAs($file, $this->text($entry, 'save_as', 180))];
+            }
+        }
+
+        $inFolder = $case->files()->reorder('id')->get();
+        $disk = Storage::disk('local');
+        $hash = fn (ChatFile $f): ?string => $disk->exists($f->path) ? hash('sha256', (string) $disk->get($f->path)) : null;
+        $taken = $inFolder->pluck('name')->map(fn (string $n) => mb_strtolower($n))->all();
+
+        foreach ($going as [$file, $name]) {
+            // The same document twice in a folder helps nobody.
+            $twin = $inFolder->first(fn (ChatFile $f) => $f->size === $file->size && $hash($f) !== null && $hash($f) === $hash($file));
+            if ($twin) {
+                throw new WorkflowRefused('“'.$file->name.'” is already in the folder of this case, byte for byte, as “'.$twin->name.'” (file '.$twin->id.'). Nothing was added. Leave it out, and use the copy that is in the folder.');
+            }
+            // A workflow step knows a document by its name, so two documents of one name cannot be told apart.
+            if (in_array(mb_strtolower($name), $taken, true)) {
+                throw new WorkflowRefused('The folder of this case already holds another document named “'.$name.'”, or two of these documents would carry that name. Nothing was added. Give this one a name of its own with save_as.');
+            }
+            $taken[] = mb_strtolower($name);
+        }
+
+        $known = $this->chat->caseIds();
+        // A case registered in this answer keeps one list: its registration, with everything put in its folder.
+        $list = isset($this->made[$case->id]) ? 'made' : 'filed';
+        if ($list === 'filed') {
+            $this->filed[$case->id] ??= ['name' => $case->name, 'lines' => [], 'files' => [], 'names' => []];
+        }
+
+        $lines = [];
+        foreach ($going as [$file, $name]) {
+            $line = 'Put “'.$name.'” in the case folder'.($name !== $file->name ? ', renamed from “'.$file->name.'”' : '');
+            $lines[] = $line;
+            $this->{$list}[$case->id]['lines'][] = $line;
+            $this->{$list}[$case->id]['files'][] = $file->id;
+            if ($list === 'filed') {
+                $this->filed[$case->id]['names'][$file->id] = $file->name;
+            }
+
+            $file->update(['legal_case_id' => $case->id, 'name' => $name, 'removed_from' => null, 'removed_at' => null]);
+            ActivityLog::record('Files', 'The assistant put a file in a case folder', Str::limit($case->name.': '.$name, 250, '…'), $this->user);
+
+            if ($this->listener) {
+                ($this->listener)(['case' => $case->id, 'line' => $line]);
+            }
+        }
+
+        $case->touch();
+        $this->fresh[$case->id] = true;
+
+        // The chat is about this case from now on, as if its folder had been brought into it.
+        $new = ! in_array($case->id, $known, true) && ! in_array($case->id, $this->question->case_ids ?? [], true);
+        $this->question->update(['case_ids' => array_values(array_unique(array_merge($this->question->case_ids ?? [], [$case->id])))]);
+        if ($this->registered) {
+            ($this->registered)($case);
+        }
+
+        return implode('. ', $lines).'. The folder of “'.$case->name.'” now holds '.($inFolder->count() + count($going)).' '.($inFolder->count() + count($going) === 1 ? 'file' : 'files').'. '
+            .'To link a document to a workflow step, give the step its file name as it now is in the folder.'
+            .($new ? "
+
+This chat is now about the case, and the tools for its workflow, bundles, notes and folder can be used with this case id. Its other documents are not open in this chat: compare_case_files lists them with their file ids, and open_case_file opens one.
+
+".$case->fresh()->brief() : '');
+    }
+
+    /**
+     * The name a document carries in the folder: its own, or the new one asked for, which keeps the kind of file.
+     */
+    private static function savedAs(ChatFile $file, ?string $asked): string
+    {
+        if ($asked === null || $asked === '') {
+            return $file->name;
+        }
+
+        $name = trim(preg_replace('/[\x00-\x1F\x7F\/\\\\]+/', ' ', $asked));
+        $ext = strtolower(pathinfo($file->name, PATHINFO_EXTENSION));
+        $given = strtolower(pathinfo($name, PATHINFO_EXTENSION));
+
+        if ($ext !== '' && $given !== $ext) {
+            // "Grounds of judgment" becomes "Grounds of judgment.pdf"; "Grounds.docx" for a PDF is refused.
+            if ($given !== '' && in_array($given, config('assistant.files.types'), true)) {
+                throw new WorkflowRefused('save_as for “'.$file->name.'” must keep the file extension .'.$ext.': the file itself does not change.');
+            }
+            $name .= '.'.$ext;
+        }
+        if (trim(pathinfo($name, PATHINFO_FILENAME)) === '' || mb_strlen($name) > 180) {
+            throw new WorkflowRefused('save_as must be a file name of up to 180 characters.');
+        }
+
+        return $name;
     }
 
     /**

@@ -275,6 +275,14 @@
     'Kept for 30 days, so the files can be put back until then. A chat that already used a file keeps its copy.', 'Disimpan selama 30 hari, jadi fail boleh dimasukkan semula sehingga itu. Chat yang sudah menggunakan fail itu mengekalkan salinannya.',
     'The assistant removed a file from a case folder', 'Pembantu membuang fail daripada folder kes',
     'Undid the assistant’s removal of files', 'Membuat asal pembuangan fail oleh pembantu',
+    'Take these documents out of the folder?', 'Keluarkan dokumen ini daripada folder?',
+    'Take out', 'Keluarkan',
+    'The documents are out of the case folder again.', 'Dokumen telah dikeluarkan semula daripada folder kes.',
+    'The documents could not be taken out. Check the connection, then try again.', 'Dokumen tidak dapat dikeluarkan. Semak sambungan, kemudian cuba lagi.',
+    'Undone. The documents are out of the case folder again and stay in this chat.', 'Dibuat asal. Dokumen telah dikeluarkan semula daripada folder kes dan kekal dalam chat ini.',
+    'The documents are now kept with the case, and stay in this chat too.', 'Dokumen kini disimpan bersama kes, dan kekal dalam chat ini juga.',
+    'The assistant put a file in a case folder', 'Pembantu memasukkan fail ke folder kes',
+    'Undid the assistant’s filing of documents', 'Membuat asal pemfailan dokumen oleh pembantu',
     'Undo registration', 'Buat asal pendaftaran',
     'The registration was undone.', 'Pendaftaran telah dibuat asal.',
     'The registration could not be undone. Check the connection, then try again.', 'Pendaftaran tidak dapat dibuat asal. Semak sambungan, kemudian cuba lagi.',
@@ -1151,6 +1159,18 @@
     m = /^Removed (“.+”) \((.+?)\), at the lawyer’s request$/.exec(s);
     return m ? 'Membuang ' + m[1] + ' (' + m[2] + '), atas permintaan peguam' : null;
   }
+  /* One line of what the assistant put in a case folder. */
+  function filedLine(s) {
+    var m = /^Put (“.+?”) in the case folder(?:, renamed from (“.+”))?$/.exec(s);
+    return m ? 'Memasukkan ' + m[1] + ' ke folder kes' + (m[2] ? ', dinamakan semula daripada ' + m[2] : '') : null;
+  }
+  add('(Put “.+)', function (m) { return filedLine(m[1]); });
+  add('Cases: (Put “.+)', function (m) { var v = filedLine(m[1]); return v ? 'Kes: ' + v : null; });
+  add('Put in the case folder: (.+)', function (m) { return 'Dimasukkan ke folder kes: ' + m[1]; });
+  add('Filing undone: (.+)', function (m) { return 'Pemfailan dibuat asal: ' + m[1]; });
+  add('(\\d+) documents? that this answer put in the folder of “(.+)” (?:leaves|leave) it again\\. (?:It stays|They stay) in this chat\\.', function (m) {
+    return m[1] + ' dokumen yang dimasukkan oleh jawapan ini ke folder “' + m[2] + '” dikeluarkan semula. Ia kekal dalam chat ini.';
+  });
   add('(Removed “.+)', function (m) { return folderLine(m[1]); });
   add('Case folder: (.+)', function (m) { var v = folderLine(m[1]); return v ? 'Folder kes: ' + v : null; });
   add('Files removed: (.+)', function (m) { return 'Fail dibuang: ' + m[1]; });

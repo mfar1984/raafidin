@@ -1335,6 +1335,15 @@
         '<p class="wf-note">' + (ch.undone ? 'Undone. The files are back in the case folder.' : 'Kept for 30 days, so the files can be put back until then. A chat that already used a file keeps its copy.') + '</p>';
       return box;
     }
+    if (ch.kind === 'filed') {
+      /* Documents of the chat that the assistant put in the folder of a case. */
+      box.innerHTML = '<div class="draft-head">' + svg(ICON.folder) + '<span class="wf-title">' + (ch.undone ? 'Filing undone: ' : 'Put in the case folder: ') + esc(ch.name) + '</span>' +
+        '<button type="button" data-w="open" data-kind="filed" data-id="' + ch.case + '">Open the case folder</button>' +
+        (ch.undone ? '' : '<button type="button" data-w="undo" data-kind="filed" data-id="' + ch.case + '">Undo</button>') + '</div>' +
+        '<ul class="wf-lines">' + ch.lines.map(l => '<li>' + esc(l) + '</li>').join('') + '</ul>' +
+        '<p class="wf-note">' + (ch.undone ? 'Undone. The documents are out of the case folder again and stay in this chat.' : 'The documents are now kept with the case, and stay in this chat too.') + '</p>';
+      return box;
+    }
     if (ch.kind === 'bundles') {
       box.innerHTML = '<div class="draft-head">' + svg(ICON.doc) + '<span class="wf-title">' + (ch.undone ? 'Bundle changes undone: ' : 'Bundles changed: ') + esc(ch.name) + '</span>' +
         '<button type="button" data-w="open" data-kind="bundles" data-id="' + ch.case + '">Open the bundles</button>' +
@@ -1409,9 +1418,23 @@
       }, 'Undo registration');
       return;
     }
-    if (kind === 'files') {
+    if (kind === 'files' || kind === 'filed') {
       if (!cases.some(c => c.id === id)) { toast('This case is no longer in the register.'); return; }
       if (btn.dataset.w === 'open') { kbNotes = []; show('kb'); kbView = { name: 'case', id: id }; renderKb(); window.scrollTo(0, 0); return; }
+    }
+    if (kind === 'filed') {
+      const put = (t.changes || []).find(x => x.case === id && x.kind === 'filed');
+      if (!put || !chat || !t.id) return;
+      askConfirm('Take these documents out of the folder?', plural(put.lines.length, 'document') + ' that this answer put in the folder of “' + put.name + '” ' + (put.lines.length === 1 ? 'leaves' : 'leave') + ' it again. ' + (put.lines.length === 1 ? 'It stays' : 'They stay') + ' in this chat.', async () => {
+        const r = await callJson('POST', '/chats/' + chat.id + '/turns/' + t.id + '/undo', { case: id, kind: 'filed' });
+        if (!r.ok) { toast(firstError(r, 'The documents could not be taken out. Check the connection, then try again.')); return; }
+        t.changes = r.data.changes; takeCases(r.data.cases);
+        if (current === chat && box.isConnected) paintAnswer(box.closest('.turn'), t, false);
+        toast('The documents are out of the case folder again.');
+      }, 'Take out');
+      return;
+    }
+    if (kind === 'files') {
       const gone = (t.changes || []).find(x => x.case === id && x.kind === 'files');
       if (!gone || !chat || !t.id) return;
       askConfirm('Put these files back?', plural(gone.lines.length, 'file') + ' that this answer removed ' + (gone.lines.length === 1 ? 'goes' : 'go') + ' back into the folder of “' + gone.name + '”.', async () => {

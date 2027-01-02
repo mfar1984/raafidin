@@ -62,6 +62,7 @@ TEXT;
         $text = $this->register($messages, $tools)
             .$this->workflow($messages, $tools)
             .$this->bundles($messages, $tools)
+            .$this->filing($messages, $tools)
             .$this->folder($messages, $tools)
             .$this->templates($messages, $tools)
             .$this->memory($messages, $tools)
@@ -116,6 +117,40 @@ TEXT;
         $tools->settled();
 
         return "The sample assistant registered a case to show how it works:\n\n".implode("\n", $said)."\n\n";
+    }
+
+    /**
+     * So that filing a document can be tried without a key. A question with the words "keep", "file this", "simpan" or
+     * "masukkan" in it, in a chat with a case and an attached document, puts the documents in the folder of that case.
+     *
+     * @param  list<array<string, mixed>>  $messages
+     */
+    private function filing(array $messages, ?Tools $tools): string
+    {
+        $last = $messages[array_key_last($messages)] ?? [];
+        $told = implode("\n", array_filter(array_column($messages, 'context')));
+
+        if (! $tools || ! in_array('add_files_to_case', array_column($tools->definitions(), 'name'), true)
+            || ! preg_match('/\b(keep|file this|simpan|masukkan)\b/i', (string) ($last['content'] ?? '')) || ! preg_match_all('/^Case id: (\d+)$/m', $told, $found)) {
+            return '';
+        }
+
+        $files = [];
+        foreach ($messages as $message) {
+            foreach ($message['files'] ?? [] as $file) {
+                if ($file->fresh()?->legal_case_id === null) {
+                    $files[$file->name] = ['name' => $file->name];
+                }
+            }
+        }
+        if (! $files) {
+            return '';
+        }
+
+        $said = $tools->run('add_files_to_case', ['case_id' => (int) end($found[1]), 'files' => array_values($files)])['text'];
+        $tools->settled();
+
+        return "The sample assistant put the attached documents in the case folder:\n\n- ".mb_substr(preg_replace('/\s+/', ' ', $said), 0, 300)."\n\n";
     }
 
     /**

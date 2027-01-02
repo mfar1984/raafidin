@@ -520,7 +520,7 @@ class ChatController extends Controller
         abort_unless($answer && $answer->role === 'assistant' && $answer->workflow_changes, 404);
 
         // With a case named, only that case's changes are undone; with a kind, only its workflow or only its notes.
-        $asked = $request->validate(['case' => ['nullable', 'integer'], 'kind' => ['nullable', 'in:workflow,notes,templates,bundles,case,files']]);
+        $asked = $request->validate(['case' => ['nullable', 'integer'], 'kind' => ['nullable', 'in:workflow,notes,templates,bundles,case,files,filed']]);
         $only = $asked['case'] ?? null;
         $kind = $asked['kind'] ?? null;
         $user = $request->user();
@@ -606,6 +606,32 @@ class ChatController extends Controller
                 continue;
             }
 
+            // Documents the assistant put in the folder leave it again and carry their earlier names. They stay
+            // documents of the chat. One that a bundle has taken up since stays where it is.
+            if ($what === 'filed') {
+                $used = array_merge(...array_map(fn ($b) => array_column($b['rows'] ?? [], 'fileId'), $case?->bundles ?: [[]]));
+                $out = $case && $case->openTo($user)
+                    ? ChatFile::whereKey($change['files'] ?? [])->where('legal_case_id', $case->id)->get()->reject(fn (ChatFile $f) => in_array($f->id, $used, true))
+                    : collect();
+
+                if ($out->isEmpty()) {
+                    $kept[] = $change['name'];
+                    $keptFiled = true;
+
+                    continue;
+                }
+
+                foreach ($out as $file) {
+                    $file->update(['legal_case_id' => null, 'name' => $change['names'][$file->id] ?? $file->name]);
+                }
+                $case->touch();
+                $changes[$n]['undone'] = true;
+                $restored[] = $case->id;
+                ActivityLog::record('Files', 'Undid the assistant’s filing of documents', $case->name.': '.$out->count().' '.Str::plural('file', $out->count()), $user);
+
+                continue;
+            }
+
             $bundles = $what === 'bundles';
             $mark = $case ? ($notes ? CaseNotes::mark($case->notes) : ($bundles ? Bundles::mark($case->bundles) : Workflow::mark($case->flow))) : null;
 
@@ -634,6 +660,8 @@ class ChatController extends Controller
         if (! $restored && ! $removed && $templates === null) {
             throw ValidationException::withMessages(['changes' => ! $kept ? 'These changes were already undone.' : (! empty($keptCase)
                 ? 'Documents have been added to the folder of “'.implode('”, “', $kept).'” since this answer, so the registration cannot be undone here. Delete the case on the Case screen instead.'
+                : (! empty($keptFiled)
+                ? 'The documents put in the folder of “'.implode('”, “', $kept).'” are no longer in it, or a bundle now uses them, so they cannot be taken out here. Change the folder on the Case screen instead.'
                 : (! empty($keptFiles)
                 ? 'The files removed from “'.implode('”, “', $kept).'” are no longer kept, so they cannot be put back. Upload them to the case folder again.'
                 : (! empty($keptTemplates)
@@ -642,7 +670,7 @@ class ChatController extends Controller
                 ? 'The bundles of “'.implode('”, “', $kept).'” have been changed since this answer, so the answer’s changes cannot be undone in one go. Change the bundles on the Case screen instead.'
                 : (empty($keptNotes)
                 ? 'The workflow of “'.implode('”, “', $kept).'” has been changed since this answer, so the answer’s changes cannot be undone in one go. Change the steps on the Case screen instead.'
-                : 'The notes of “'.implode('”, “', $kept).'” have been changed since this answer, so the answer’s notes cannot be undone in one go. Change the notes on the Case screen instead.')))))]);
+                : 'The notes of “'.implode('”, “', $kept).'” have been changed since this answer, so the answer’s notes cannot be undone in one go. Change the notes on the Case screen instead.'))))))]);
         }
 
         $answer->update(['workflow_changes' => $changes]);

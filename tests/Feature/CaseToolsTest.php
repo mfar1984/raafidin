@@ -323,4 +323,116 @@ class CaseToolsTest extends TestCase
         $this->post('/chats/ask', ['text' => 'And now?', 'chat_id' => $chat->id])->assertOk()->streamedContent();
         $this->assertNotContains('add_workflow_step', $this->seen['tools']);
     }
+
+    public function test_documents_of_a_chat_go_into_the_folder_of_a_case_that_is_already_registered(): void
+    {
+        $user = User::factory()->create();
+        $this->actingAs($user);
+        $case = LegalCase::findOrFail($this->postJson('/cases', ['name' => 'Sample Bank Berhad v. Sample Client Sdn Bhd', 'client' => 'Sample Client Sdn Bhd'])->assertCreated()->json('id'));
+        $this->post('/cases/'.$case->id.'/files', ['file' => UploadedFile::fake()->createWithContent('Writ.txt', 'The writ.')], ['Accept' => 'application/json'])->assertCreated();
+
+        $grounds = $this->attach('scan 1.txt', 'Grounds of judgment, sample.');
+        $copy = $this->attach('Writ copy.txt', 'The writ.');
+        $other = $this->attach('Writ.txt', 'Another writ altogether.');
+        $tools = $this->tools($user, [$grounds, $copy, $other]);
+
+        // What is refused: a case that is not there, a document that is not in the chat, the same bytes twice,
+        // a name the folder already uses, and a new name that would change the kind of file.
+        foreach ([
+            [['case_id' => 999, 'files' => [['name' => 'scan 1.txt']]], 'No case with that id is in the register'],
+            [['case_id' => $case->id, 'files' => []], 'files is a list of 1 to 30 documents'],
+            [['case_id' => $case->id, 'files' => [['name' => 'Missing.txt']]], 'No document named "Missing.txt" was attached in this chat'],
+            [['case_id' => $case->id, 'files' => [['name' => 'Writ copy.txt']]], 'is already in the folder of this case, byte for byte, as “Writ.txt”'],
+            [['case_id' => $case->id, 'files' => [['name' => 'Writ.txt']]], 'already holds another document named “Writ.txt”'],
+            [['case_id' => $case->id, 'files' => [['name' => 'scan 1.txt', 'save_as' => 'Grounds.pdf']]], 'must keep the file extension .txt'],
+            [['case_id' => $case->id, 'files' => [['name' => 'scan 1.txt', 'folder' => 'x']]], 'Each entry of files is {name, save_as}'],
+        ] as [$input, $why]) {
+            $result = $tools->run('add_files_to_case', $input);
+            $this->assertTrue($result['error']);
+            $this->assertStringContainsString($why, $result['text']);
+        }
+        $this->assertSame(1, $case->files()->count());
+
+        // Put in under a clearer name; the extension is added when it is left out.
+        $done = $tools->run('add_files_to_case', ['case_id' => $case->id, 'files' => [['name' => 'scan 1.txt', 'save_as' => '2026-12-08 Grounds of judgment'], ['name' => 'Writ.txt', 'save_as' => 'Second writ.txt']]]);
+        $this->assertFalse($done['error'], $done['text']);
+        $this->assertStringContainsString('Put “2026-12-08 Grounds of judgment.txt” in the case folder, renamed from “scan 1.txt”. Put “Second writ.txt” in the case folder, renamed from “Writ.txt”. The folder of “Sample Bank Berhad v. Sample Client Sdn Bhd” now holds 3 files.', $done['text']);
+        // The chat did not hold the case, so its details come with the result.
+        $this->assertStringContainsString('Case id: '.$case->id, $done['text']);
+        $this->assertSame(['Writ.txt', '2026-12-08 Grounds of judgment.txt', 'Second writ.txt'], $case->files()->reorder('id')->pluck('name')->all());
+        $this->assertSame([['case' => $case->id, 'kind' => 'filed', 'files' => [$grounds, $other], 'names' => [$grounds => 'scan 1.txt', $other => 'Writ.txt']]],
+            array_map(fn ($c) => array_intersect_key($c, array_flip(['case', 'kind', 'files', 'names'])), $tools->changes()));
+        $this->assertDatabaseHas('activity_logs', ['action' => 'The assistant put a file in a case folder']);
+
+        // A person who may not open the case cannot put anything in its folder.
+        FirmSetting::updateOrCreate(['key' => 'security'], ['value' => array_merge(\App\Support\Firm::group('security'), ['caseaccess' => 'members'])]);
+        app()->forgetInstance('firm.settings');
+        $outsider = User::factory()->create(['role' => 'lawyer']);
+        $mine = $this->actingAs($outsider)->attach('Mine.txt', 'Mine.');
+        $this->assertStringContainsString('No case with that id is in the register', $this->tools($outsider, [$mine])->run('add_files_to_case', ['case_id' => $case->id, 'files' => [['name' => 'Mine.txt']]])['text']);
+        $this->assertNull(ChatFile::findOrFail($mine)->legal_case_id);
+    }
+
+    public function test_from_a_chat_a_document_is_filed_linked_to_a_step_and_can_be_taken_out_again(): void
+    {
+        $this->keep();
+        $user = User::factory()->create();
+        $this->actingAs($user);
+        $case = LegalCase::findOrFail($this->postJson('/cases', ['name' => 'Sample Bank Berhad v. Sample Client Sdn Bhd', 'client' => 'Sample Client Sdn Bhd'])->assertCreated()->json('id'));
+        $case->update(['flow' => Workflow::start(FirmSetting::where('key', 'templates')->firstOrFail()->value[0], CarbonImmutable::now())]);
+        $writ = $this->attach('scan.txt', 'The writ.');
+
+        // The chat holds no case yet: the assistant finds it in the register, files the document, then links it.
+        $this->assistant([
+            ['list_cases', ['search' => 'Sample Client']],
+            ['add_files_to_case', ['case_id' => $case->id, 'files' => [['name' => 'scan.txt', 'save_as' => 'Writ.txt']]]],
+            ['update_workflow_step', ['case_id' => $case->id, 'step_id' => 1, 'files' => ['Writ.txt'], 'status' => 'done', 'done_on' => '2026-06-01']],
+        ]);
+        $events = $this->events($this->post('/chats/ask', ['text' => 'Keep this writ with the Sample Client case.', 'file_ids' => [$writ]])->assertOk()->streamedContent());
+
+        $this->assertContains('add_files_to_case', $this->seen['tools']);
+        $this->assertNotContains('update_workflow_step', $this->seen['tools']);
+        $this->assertSame([false, false, false], array_column($this->seen['results'], 'error'), json_encode(array_column($this->seen['results'], 'text')));
+        $this->assertSame('Writ.txt', $case->fresh()->flow['steps'][0]['file']);
+        $this->assertSame(['Writ.txt'], $case->files()->pluck('name')->all());
+
+        $lines = array_values(array_filter($events, fn ($e) => $e['event'] === 'cases' && isset($e['data']['line'])));
+        $this->assertSame('Put “Writ.txt” in the case folder, renamed from “scan.txt”', $lines[0]['data']['line']);
+        $changes = end($events)['data']['changes'];
+        $this->assertSame([['filed', $case->id, false], ['workflow', $case->id, false]], array_map(fn ($c) => [$c['kind'], $c['case'], $c['undone']], $changes));
+        $this->assertArrayNotHasKey('names', $changes[0]);
+
+        // The chat is about the case from now on.
+        $chat = Chat::firstOrFail();
+        $this->assertSame([$case->id], $chat->caseIds());
+
+        // Taken out again: the document leaves the folder under its old name and stays in the chat.
+        $undo = '/chats/'.$chat->id.'/turns/'.$chat->messages()->where('role', 'user')->firstOrFail()->id.'/undo';
+        $undone = $this->postJson($undo, ['case' => $case->id, 'kind' => 'filed'])->assertOk();
+        $this->assertSame([['filed', true], ['workflow', false]], array_map(fn ($c) => [$c['kind'], $c['undone']], $undone->json('changes')));
+        $this->assertSame([], $undone->json('cases.0.files'));
+        $this->assertSame([null, 'scan.txt'], [ChatFile::findOrFail($writ)->legal_case_id, ChatFile::findOrFail($writ)->name]);
+        $this->assertDatabaseHas('activity_logs', ['action' => 'Undid the assistant’s filing of documents']);
+        $this->postJson($undo, ['case' => $case->id, 'kind' => 'filed'])->assertStatus(422)->assertJsonPath('errors.changes.0', 'These changes were already undone.');
+
+        $this->assertStringContainsString('With the tool add_files_to_case', SystemPrompt::text());
+    }
+
+    public function test_a_document_put_in_the_folder_of_a_case_registered_in_the_same_answer_goes_with_its_registration(): void
+    {
+        $user = User::factory()->create();
+        $this->actingAs($user);
+        $a = $this->attach('Writ.txt', 'The writ.');
+        $b = $this->attach('Letter.txt', 'A letter.');
+        $tools = $this->tools($user, [$a, $b]);
+
+        $tools->run('register_case', ['name' => 'Sample matter', 'files' => ['Writ.txt']]);
+        $case = LegalCase::firstOrFail();
+        $this->assertFalse($tools->run('add_files_to_case', ['case_id' => $case->id, 'files' => [['name' => 'Letter.txt']]])['error']);
+
+        $changes = $tools->changes();
+        $this->assertCount(1, $changes);
+        $this->assertSame(['case', [$a, $b]], [$changes[0]['kind'], $changes[0]['files']]);
+        $this->assertContains('Put “Letter.txt” in the case folder', $changes[0]['lines']);
+    }
 }

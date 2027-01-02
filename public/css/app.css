@@ -1098,3 +1098,43 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; color:
   .set-cols .set-lock { break-inside: avoid; margin-top: 1.25rem; }
   .set-cols .set-sec:first-child { padding-top: 2rem; }
 }
+
+/* ----- My knowledge base at full width: four parts as tabs that count what they hold ----- */
+#view-kb { min-height: 100vh; background: var(--wash); }
+.view-sub { margin-top: .4rem; max-width: 84rem; color: var(--muted); font-size: .95rem; }
+.kb-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .4rem; padding: .5rem; border-bottom: 1px solid var(--line); }
+.kb-tiles button {
+  display: grid; align-content: start; gap: .15rem; min-width: 0; padding: .9rem 1.15rem 1rem;
+  border: 0; border-radius: 10px; background: none; font: inherit; text-align: left; color: var(--ink); cursor: pointer;
+}
+.kb-tiles button:hover { background: var(--wash); }
+.kb-tiles button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.kb-tiles button[aria-selected="true"] { background: var(--ink); color: #fff; }
+.kt-name { font-size: .88rem; font-weight: 600; }
+.kt-num { font: 600 2rem/1.15 var(--sans); letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.kt-sub { overflow: hidden; color: var(--muted); font-size: .82rem; text-overflow: ellipsis; white-space: nowrap; }
+.kb-tiles button[aria-selected="true"] .kt-sub { color: #C8C8C8; }
+.kb-split { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 2.5rem; }
+.kb-side { margin-top: 2rem; padding: 1.25rem 1.4rem .6rem; background: var(--wash); border-radius: 12px; }
+.kb-side h3 { font: 600 1.05rem/1.3 var(--sans); }
+.kb-side > p { margin-top: .3rem; color: var(--muted); font-size: .9rem; }
+.kb-side > p.empty { margin: 1rem 0 .8rem; color: var(--ink-2); }
+.kb-side .tbl { margin-top: 1rem; }
+.kb-side .tbl th, .kb-side .tbl td { border-bottom-color: #D4D4D4; }
+.kb-side .tbl th:last-child, .kb-side .tbl td:last-child { padding-right: 0; }
+.kb-side .tbl tbody tr:last-child td { border-bottom: 0; }
+.kb-card .card-head .facts { margin: 0; }
+.kb-card .card-head .kb-actions { margin-top: 0; }
+.kb-card .kb-hint, .kb-card .law-hits { max-width: 62rem; }
+.kb-card .law-find input[type="search"] { max-width: 40rem; }
+.kb-card .law-list { columns: auto 22rem; }
+.kb-law { padding-top: .6rem; }
+@container (min-width: 84rem) {
+  .kb-split { grid-template-columns: minmax(0, 1.7fr) minmax(24rem, 1fr); align-items: start; }
+  .kb-side { margin-top: 1.25rem; }
+}
+@container (max-width: 50rem) {
+  .kb-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .kb-tiles button { padding: .7rem .9rem .8rem; }
+  .kt-num { font-size: 1.5rem; }
+}

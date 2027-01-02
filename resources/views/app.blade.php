@@ -158,7 +158,7 @@
 
   <!-- My knowledge base -->
   <section id="view-kb" aria-label="My knowledge base" hidden>
-    <div class="page simple wide"><div id="kb-body"></div></div>
+    <div class="page simple wide full"><div id="kb-body"></div></div>
     <input type="file" id="kb-file" multiple hidden accept=".pdf,.docx,.xlsx,.pptx,.csv,.txt,.md,.png,.jpg,.jpeg">
 
     <dialog class="dialog" id="folder-dialog" aria-labelledby="folder-title">

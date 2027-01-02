@@ -443,6 +443,15 @@
     '[Title]', '[Jawatan]',
     'Our ref', 'Ruj. kami',
     'Yours faithfully,', 'Yang benar,',
+    /* My knowledge base: the tabs that count what each part holds */
+    'Federal, Sabah and Sarawak', 'Persekutuan, Sabah dan Sarawak',
+    'All checked by the firm', 'Semua telah disemak oleh firma',
+    'None yet', 'Belum ada',
+    'Loading…', 'Memuatkan…',
+    'Could not be loaded', 'Tidak dapat dimuatkan',
+    'Could not be checked', 'Tidak dapat disemak',
+    'Checked at the publisher', 'Disemak di laman penerbit',
+    'Federal Acts, the laws of Sabah and the laws of Sarawak, kept on the firm’s server.', 'Akta Persekutuan, undang-undang Sabah dan undang-undang Sarawak, disimpan di pelayan firma.',
     'Company information', 'Maklumat firma',
     'Appears on the letters, drafts and messages the assistant writes.', 'Dipaparkan pada surat, draf dan mesej yang ditulis oleh pembantu.',
     'Firm name', 'Nama firma',
@@ -1558,6 +1567,8 @@
       'Laman web penerbit ditanya secara perlahan, seperti yang dimintanya. Anda boleh meneruskan kerja lain: semakan terus berjalan, dan bar sisi menunjukkan kemajuannya.';
   });
   add('(\\d+) of (\\d+) details filled', function (m) { return m[1] + ' daripada ' + m[2] + ' butiran diisi'; });
+  add('(\\d+) not checked yet', function (m) { return m[1] + ' belum disemak'; });
+  add('(\\d+) changed at the publisher', function (m) { return m[1] + ' berubah di laman penerbit'; });
   add('Law check (\\d+)%', function (m) { return 'Semakan ' + m[1] + '%'; });
   add('The law library has been checked: (\\d+) laws? changed at the publisher\\. Settings, AI lists them\\.', function (m) { return 'Pustaka undang-undang telah disemak: ' + m[1] + ' undang-undang berubah di laman penerbit. Tetapan, AI menyenaraikannya.'; });
   add('Checked against the publisher’s website on ' + DATE + ': the file this text was taken from is still the one published\\.', function (m) { return 'Disemak dengan laman web penerbit pada ' + date(m[1]) + ': fail tempat teks ini diambil masih fail yang diterbitkan.'; });

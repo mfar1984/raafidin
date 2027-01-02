@@ -1012,28 +1012,30 @@
 
   function renderKb() {
     if (kbView.name === 'law') { renderLaw(); return; }
+    const card = '<div class="card kb-card"><div class="card-pad">', end = '</div></div>';
     const c = kbView.name === 'case' ? cases.find(x => x.id === kbView.id) : null;
     if (c) {
       const ready = c.files.filter(f => f.id).length;
       kbBody.innerHTML =
         '<nav class="crumbs" aria-label="Breadcrumb"><button type="button" class="link" data-act="back">My knowledge base</button><span aria-hidden="true">/</span><span>' + esc(c.name) + '</span></nav>' +
-        '<h1 class="view-title">' + esc(c.name) + '</h1>' +
-        '<dl class="facts">' +
+        '<h1 class="view-title">' + esc(c.name) + '</h1>' + card +
+        '<div class="card-head"><div><dl class="facts">' +
           '<div><dt>Client</dt><dd>' + esc(c.client || 'Not set') + '</dd></div>' +
           '<div><dt>Case number</dt><dd>' + esc(c.number || 'Not set') + '</dd></div>' +
           '<div><dt>Court or authority</dt><dd>' + esc(c.authority || 'Not set') + '</dd></div>' +
-        '</dl>' +
+          '<div><dt>Files</dt><dd>' + c.files.length + '</dd></div>' +
+        '</dl></div>' +
         '<div class="kb-actions"><button type="button" class="btn-solid" data-act="case-upload">Upload files</button>' +
         '<button type="button" class="btn tall" data-act="case-chat"' + (ready ? '' : ' disabled') + '>Start a chat with this case</button>' +
-        '<button type="button" class="btn tall" data-act="case-open">Open the case workflow</button></div>' +
+        '<button type="button" class="btn tall" data-act="case-open">Open the case workflow</button></div></div>' +
         (kbNotes.length ? '<div class="turn-note is-error" role="alert">' + kbNotes.map(n => '<p>' + esc(n) + '</p>').join('') + '</div>' : '') +
         (c.files.length
-          ? '<table class="tbl"><thead><tr><th>File</th><th class="opt">Added</th><th class="opt">Size</th><th>Ready for chat</th><th class="acts">Action</th></tr></thead><tbody>' +
-            c.files.map(f => '<tr><td>' + (f.id ? '<a class="file-link" href="/chats/files/' + f.id + '" target="_blank" rel="noopener">' + esc(f.name) + '</a>' : esc(f.name)) + '</td>' +
+          ? '<table class="tbl band"><thead><tr><th>File</th><th class="opt">Added</th><th class="opt">Size</th><th>Ready for chat</th><th class="acts">Action</th></tr></thead><tbody>' +
+            c.files.map(f => '<tr><td class="main">' + (f.id ? '<a class="file-link" href="/chats/files/' + f.id + '" target="_blank" rel="noopener">' + esc(f.name) + '</a>' : esc(f.name)) + '</td>' +
               '<td class="tight opt">' + relDay(f.added) + '</td><td class="tight opt">' + esc(f.size) + '</td><td class="tight">' + state(f) + '</td>' +
               '<td class="acts">' + iconBtn('act', 'file-del', 'bin', 'Delete ' + esc(f.name), f.id || 0, !f.id) + '</td></tr>').join('') +
             '</tbody></table>'
-          : '<p class="empty">No files yet. Upload the documents for this case, several at a time if you like.</p>');
+          : '<p class="empty">No files yet. Upload the documents for this case, several at a time if you like.</p>') + end;
       return;
     }
     const ch = kbView.name === 'chat' ? chats.find(x => x.id === kbView.id) : null;
@@ -1041,38 +1043,44 @@
       const files = chatFiles(ch);
       kbBody.innerHTML =
         '<nav class="crumbs" aria-label="Breadcrumb"><button type="button" class="link" data-act="back">My knowledge base</button><span aria-hidden="true">/</span><span>Chat folders</span><span aria-hidden="true">/</span><span>' + esc(ch.title) + '</span></nav>' +
-        '<h1 class="view-title">' + esc(ch.title) + '</h1>' +
-        '<p class="lede">The images and files from this chat. They stay here even after the earlier part of the chat is archived.</p>' +
-        '<div class="kb-actions"><button type="button" class="btn-solid" data-chat="' + ch.id + '">Open this chat</button></div>' +
-        (files.length ? fileTable(files, false) : '<p class="empty">This chat has no files.</p>');
+        '<h1 class="view-title">' + esc(ch.title) + '</h1>' + card +
+        '<div class="card-head"><div><h2>Files in this chat</h2><p>The images and files from this chat. They stay here even after the earlier part of the chat is archived.</p></div>' +
+        '<button type="button" class="btn-solid" data-chat="' + ch.id + '">Open this chat</button></div>' +
+        (files.length ? fileTable(files, false, true) : '<p class="empty">This chat has no files.</p>') + end;
       return;
     }
     const fileCount = k => k.loaded ? chatFiles(k).length : k.files;
     const withFiles = chats.filter(k => k.id && fileCount(k));
     kbView = { name: 'list' };
     const head = '<h1 class="view-title">My knowledge base</h1>' +
-      '<p class="lede">What the assistant works from: the documents of each case, the text of the law, the firm’s own way of drafting, and the court decisions it relies on.</p>' + kbTabs();
-    if (kbTab === 'laws') { kbBody.innerHTML = head + lawsHtml(); loadLaws(); narrowLaws(); return; }
-    if (kbTab === 'guides') { kbBody.innerHTML = head + guidesHtml(); loadGuides(); return; }
-    if (kbTab === 'bank') { kbBody.innerHTML = head + bankHtml(); loadBank(); narrowBank(); return; }
+      '<p class="view-sub">What the assistant works from: the documents of each case, the text of the law, the firm’s own way of drafting, and the court decisions it relies on.</p>' +
+      '<div class="card kb-card">' + kbTabs() + '<div class="card-pad">';
+    /* The tabs say how much each part holds, so all four are fetched as soon as the screen opens. */
+    loadLaws(); loadGuides(); loadBank();
+    if (kbTab === 'laws') { kbBody.innerHTML = head + lawsHtml() + end; narrowLaws(); return; }
+    if (kbTab === 'guides') { kbBody.innerHTML = head + guidesHtml() + end; return; }
+    if (kbTab === 'bank') { kbBody.innerHTML = head + bankHtml() + end; narrowBank(); return; }
     kbBody.innerHTML = head +
-      '<p class="kb-hint">Every case registered under Case has a folder here for its documents. In a chat, import the folder and the assistant reads it directly, with no second upload.</p>' +
-      '<div class="kb-actions"><button type="button" class="btn-solid" data-act="upload"' + (casesState === 'ready' ? '' : ' disabled') + '>Upload files</button></div>' +
+      '<div class="card-head"><div><h2>Case folders</h2><p>Every case registered under Case has a folder here for its documents. In a chat, import the folder and the assistant reads it directly, with no second upload.</p></div>' +
+      '<button type="button" class="btn-solid" data-act="upload"' + (casesState === 'ready' ? '' : ' disabled') + '>Upload files</button></div>' +
+      '<div class="kb-split"><div class="kb-main">' +
       (notReady() || (cases.length
-        ? '<table class="tbl"><thead><tr><th>Case</th><th class="opt">Case number</th><th>Files</th><th class="opt">Last updated</th><th class="acts">Action</th></tr></thead><tbody>' +
-          cases.map(k => '<tr><td><button type="button" class="link" data-case="' + k.id + '">' + esc(k.name) + '</button><span class="row-sub">' + esc(k.client || 'Client not set') + '</span></td>' +
-            '<td class="tight opt">' + esc(k.number || 'Not set') + '</td><td class="tight">' + k.files.length + '</td><td class="tight opt">' + relDay(k.updated) + '</td>' +
+        ? '<table class="tbl band"><thead><tr><th>Case</th><th class="opt">Case number</th><th class="opt2">Court or authority</th><th>Files</th><th class="opt">Last updated</th><th class="acts">Action</th></tr></thead><tbody>' +
+          cases.map(k => '<tr><td class="main"><button type="button" class="link" data-case="' + k.id + '">' + esc(k.name) + '</button><span class="row-sub">' + esc(k.client || 'Client not set') + '</span></td>' +
+            '<td class="tight opt">' + esc(k.number || 'Not set') + '</td><td class="opt2">' + esc(k.authority || 'Not set') + '</td>' +
+            '<td class="tight">' + k.files.length + '</td><td class="tight opt">' + relDay(k.updated) + '</td>' +
             '<td class="acts">' + iconBtn('act', 'case-del', 'bin', 'Delete ' + esc(k.name), k.id) + '</td></tr>').join('') +
           '</tbody></table>'
         : '<p class="empty">No case folders yet. Register a case under Case, then add its documents here.</p>')) +
-      '<h2 class="section-title">Chat folders</h2>' +
-      '<p class="kb-hint">Every image and file pasted or uploaded in a chat is kept in that chat’s folder. Open the chat to use them again.</p>' +
+      '</div><aside class="kb-side"><h3>Chat folders</h3>' +
+      '<p>Every image and file pasted or uploaded in a chat is kept in that chat’s folder. Open the chat to use them again.</p>' +
       (withFiles.length
         ? '<table class="tbl"><thead><tr><th>Chat</th><th>Files</th><th class="opt">Last updated</th></tr></thead><tbody>' +
           withFiles.map(k => '<tr><td><button type="button" class="link" data-chatfolder="' + k.id + '">' + esc(k.title) + '</button><span class="row-sub">' + plural(k.questions, 'question') + (k.archived ? ', earlier part archived' : '') + '</span></td>' +
             '<td class="tight">' + fileCount(k) + '</td><td class="tight opt">' + relDay(k.at) + '</td></tr>').join('') +
           '</tbody></table>'
-        : '<p class="empty">Nothing yet. Paste an image or drop a file into a chat, and its folder appears here.</p>');
+        : '<p class="empty">Nothing yet. Paste an image or drop a file into a chat, and its folder appears here.</p>') +
+      '</aside></div>' + end;
   }
 
   /* Sends files to a case folder, one after another. Each shows as Uploading until the server has checked and kept it.
@@ -1544,38 +1552,65 @@
   let lawOpen = null;      /* the law on the screen, with the list of its provisions */
   const dayText = iso => { const d = new Date(iso + 'T00:00:00'); return fmtDate(d); };
   const asAtText = l => l.asAtText || (l.asAt ? dayText(l.asAt) : 'No date given');
+  const KB_TABS = [['folders', 'Case folders'], ['laws', 'Law library'], ['guides', 'Drafting guides'], ['bank', 'Case law']];
+  /* What each part of the knowledge base holds, and what in it still waits for a lawyer. */
+  function kbCounts() {
+    const wait = st => ['–', st === 'failed' ? 'Could not be loaded' : 'Loading…'];
+    const open = list => { const n = list.filter(x => !x.checkedBy).length; return n ? n + ' not checked yet' : 'All checked by the firm'; };
+    const changed = laws ? laws.filter(l => l.check === 'changed').length : 0;
+    return {
+      folders: casesState === 'ready' ? [cases.length, plural(cases.reduce((n, k) => n + k.files.length, 0), 'file')] : wait(casesState),
+      laws: laws ? [laws.length, changed ? changed + ' changed at the publisher' : 'Federal, Sabah and Sarawak'] : wait(lawState),
+      guides: guides ? [guides.length, guides.length ? open(guides) : 'None yet'] : wait(guideState),
+      bank: bank ? [bank.length, bank.length ? open(bank) : 'None yet'] : wait(bankState),
+    };
+  }
   function kbTabs() {
-    return '<div class="tabs kb-tabs" role="tablist" aria-label="Parts of the knowledge base">' +
-      [['folders', 'Case folders'], ['laws', 'Law library'], ['guides', 'Drafting guides'], ['bank', 'Case law']].map(t =>
-        '<button type="button" role="tab" data-m="tab" data-id="' + t[0] + '" aria-selected="' + (kbTab === t[0]) + '">' + t[1] + '</button>').join('') + '</div>';
+    const n = kbCounts();
+    return '<div class="kb-tiles" role="tablist" aria-label="Parts of the knowledge base">' +
+      KB_TABS.map(t => '<button type="button" role="tab" data-m="tab" data-id="' + t[0] + '" aria-selected="' + (kbTab === t[0]) + '">' +
+        '<span class="kt-name">' + t[1] + '</span><b class="kt-num">' + n[t[0]][0] + '</b><span class="kt-sub">' + esc(n[t[0]][1]) + '</span></button>').join('') + '</div>';
+  }
+  /* A part that finished loading while another tab is open only changes its count, so nothing being typed is lost. */
+  function kbLoaded(tab) {
+    if (views.kb.hidden || kbView.name !== 'list') return;
+    if (kbTab === tab) { renderKb(); return; }
+    const bar = $('.kb-tiles', kbBody); if (bar) bar.outerHTML = kbTabs();
   }
   function loadLaws(again) {
     if (lawState === 'loading' || (laws && !again)) return;
     lawState = 'loading';
     getJson('/laws').then(d => { laws = d.laws; lawFiles = d.files; lawState = 'ready'; }, () => { lawState = 'failed'; })
-      .then(() => { if (!views.kb.hidden && kbView.name === 'list' && kbTab === 'laws') renderKb(); });
+      .then(() => kbLoaded('laws'));
   }
   const hitsHtml = hits => hits.length
     ? '<ul class="law-hits">' + hits.map(h => '<li><button type="button" class="link" data-m="prov" data-id="' + esc(h.law) + '" data-n="' + esc(h.number) + '">' +
         esc(h.title + ', ' + h.cite + (h.heading ? ': ' + h.heading : '')) + '</button><p>' + esc(h.snippet) + '</p></li>').join('') + '</ul>'
     : '<p class="empty">Nothing in the library matches these words. Try fewer words, or the words the law itself uses.</p>';
   function lawsHtml() {
+    const top = '<div class="card-head"><div><h2>Law library</h2><p>' + (laws && laws.length
+      ? 'The text of ' + plural(laws.length, 'law') + ' kept on the firm’s server: Federal Acts, the laws of Sabah and the laws of Sarawak. The assistant reads a provision here before it says what the provision provides. Each text is current to the date shown beside it, so check for later amendments before you rely on it.'
+      : 'Federal Acts, the laws of Sabah and the laws of Sarawak, kept on the firm’s server.') + '</p></div></div>';
+    return top + lawsBody();
+  }
+  const lawChecked = l => l.check === 'unknown' ? 'Could not be checked' : l.check && l.checked ? fmtDate(new Date(l.checked)) : 'Not checked yet';
+  function lawsBody() {
     if (lawState === 'failed') return '<p class="empty">The law library could not be loaded. Check the connection, then open this tab again.</p>';
     if (!laws) return '<p class="empty">Loading the law library…</p>';
     const update = canManage && lawFiles > laws.length
       ? '<div class="flow-add"><div><b>' + (laws.length ? 'New laws came with the last update' : 'The laws are not in the library yet') + '</b><span>' + plural(lawFiles, 'law') + ' came with the application and ' + laws.length + ' are in the library. Putting them in takes a minute or two.</span></div><button type="button" class="btn tall" data-m="import">Update the library</button></div>' : '';
     if (!laws.length) return update || '<p class="empty">The law library is empty. Ask an admin to update it here.</p>';
     const shown = laws.filter(l => !lawFind.place || l.place === lawFind.place);
-    let html = '<p class="kb-hint">The text of ' + plural(laws.length, 'law') + ' kept on the firm’s server: Federal Acts, the laws of Sabah and the laws of Sarawak. The assistant reads a provision here before it says what the provision provides. Each text is current to the date shown beside it, so check for later amendments before you rely on it.</p>' + update +
+    let html = update +
       '<form class="law-find" id="law-find"><input type="search" id="law-q" value="' + esc(lawFind.q) + '" placeholder="Type a law’s name to find it, or words to search the text" aria-label="Find a law or search the text">' +
       '<select id="law-place" aria-label="Place">' + options([['', 'All places']].concat(PLACES.map(p => [p, p])), lawFind.place) + '</select>' +
       '<button type="submit" class="btn-solid"' + (lawFind.busy ? ' disabled' : '') + '>Search the text</button>' +
       (lawFind.hits ? '<button type="button" class="btn tall" data-m="find-clear">Show the list of laws</button>' : '') + '</form>';
     if (lawFind.busy) return html + '<p class="empty">Searching the library…</p>';
     if (lawFind.hits) return html + hitsHtml(lawFind.hits);
-    return html + '<table class="tbl band" id="law-table"><thead><tr><th>Law</th><th class="opt">Place</th><th class="opt">Provisions</th><th>Text as at</th></tr></thead><tbody>' +
+    return html + '<table class="tbl band" id="law-table"><thead><tr><th>Law</th><th class="opt">Place</th><th class="opt">Provisions</th><th>Text as at</th><th class="opt2">Checked at the publisher</th></tr></thead><tbody>' +
       shown.map(l => '<tr data-name="' + esc((l.title + ' ' + l.number).toLowerCase()) + '"><td class="main"><button type="button" class="link" data-m="law" data-id="' + esc(l.slug) + '">' + esc(l.title) + '</button><span class="row-sub">' + esc(l.number || l.kind) + '</span></td>' +
-        '<td class="tight opt">' + esc(l.place) + '</td><td class="tight opt">' + l.pieces + '</td><td class="tight">' + esc(asAtText(l)) + (l.check === 'changed' ? '<span class="tag warn" title="' + esc(l.checkNote || '') + '">Changed at the publisher</span>' : '') + '</td></tr>').join('') +
+        '<td class="tight opt">' + esc(l.place) + '</td><td class="tight opt">' + l.pieces + '</td><td class="tight">' + esc(asAtText(l)) + (l.check === 'changed' ? '<span class="tag warn" title="' + esc(l.checkNote || '') + '">Changed at the publisher</span>' : '') + '</td><td class="tight opt2">' + lawChecked(l) + '</td></tr>').join('') +
       '</tbody></table><p class="empty" id="law-none" hidden>No law in the library has this name. Press Search the text to look for the words inside the laws.</p>';
   }
   /* Typing narrows the list of laws by name, without redrawing it. */
@@ -1608,9 +1643,10 @@
   function renderLaw() {
     const l = lawOpen && lawOpen.slug === kbView.slug ? lawOpen : null;
     const crumbs = '<nav class="crumbs" aria-label="Breadcrumb"><button type="button" class="link" data-act="back">My knowledge base</button><span aria-hidden="true">/</span><span>Law library</span>' + (l && !l.failed ? '<span aria-hidden="true">/</span><span>' + esc(l.title) + '</span>' : '') + '</nav>';
-    if (!l) { kbBody.innerHTML = crumbs + '<p class="thread-wait">Opening the law…</p>'; return; }
-    if (l.failed) { kbBody.innerHTML = crumbs + '<p class="thread-wait">The law could not be opened. Check the connection, then try again.</p>'; return; }
-    let html = crumbs + '<h1 class="view-title">' + esc(l.title) + '</h1><dl class="facts">' +
+    const card = '<div class="card kb-card"><div class="card-pad kb-law">';
+    if (!l) { kbBody.innerHTML = crumbs + card + '<p class="thread-wait">Opening the law…</p></div></div>'; return; }
+    if (l.failed) { kbBody.innerHTML = crumbs + card + '<p class="thread-wait">The law could not be opened. Check the connection, then try again.</p></div></div>'; return; }
+    let html = crumbs + '<h1 class="view-title">' + esc(l.title) + '</h1>' + card + '<dl class="facts">' +
       '<div><dt>Number</dt><dd>' + esc(l.number || 'Not set') + '</dd></div><div><dt>Place</dt><dd>' + esc(l.place) + '</dd></div>' +
       '<div><dt>Text as at</dt><dd>' + esc(asAtText(l)) + '</dd></div><div><dt>Provisions</dt><dd>' + l.provisions.length + '</dd></div></dl>' +
       '<p class="kb-hint">' + esc('Copied from ' + l.source + (l.fetched ? ' on ' + dayText(l.fetched) : '') + '.' + (l.edition ? ' ' + l.edition + '.' : '')) + '</p>' +
@@ -1630,7 +1666,7 @@
       });
       html += open ? '</ul>' : '';
     }
-    kbBody.innerHTML = html;
+    kbBody.innerHTML = html + '</div></div>';
   }
   /* One provision, in a dialog: its text as the library holds it, with the date the text is current to. */
   const lawDlg = $('#law-dialog');
@@ -1661,11 +1697,11 @@
     if (guideState === 'loading' || guides) return;
     guideState = 'loading';
     getJson('/guides').then(d => { guides = d; guideState = 'ready'; }, () => { guideState = 'failed'; })
-      .then(() => { if (!views.kb.hidden && kbView.name === 'list' && kbTab === 'guides') renderKb(); });
+      .then(() => kbLoaded('guides'));
   }
   const checkedText = g => g.checkedBy ? 'Checked by ' + g.checkedBy + ', ' + fmtDate(new Date(g.checkedAt)) : 'Not checked by the firm yet';
   function guidesHtml() {
-    let html = '<div class="card-head sub"><div><h3>Drafting guides</h3><p>How this firm writes each kind of document: what to check first, the structure, the style and the mistakes to avoid. The assistant reads the guide before it drafts that kind of document. The guides that came with the application are a starting draft that no lawyer has checked' +
+    let html = '<div class="card-head"><div><h2>Drafting guides</h2><p>How this firm writes each kind of document: what to check first, the structure, the style and the mistakes to avoid. The assistant reads the guide before it drafts that kind of document. The guides that came with the application are a starting draft that no lawyer has checked' +
       (canManage ? ': read each one, correct it to the firm’s practice and save it.' : '; an admin can correct them to the firm’s practice.') + '</p></div>' +
       (canManage ? '<button type="button" class="btn-solid" data-m="guide-add">Add guide</button>' : '') + '</div>';
     if (guideState === 'failed') return html + '<p class="empty">The drafting guides could not be loaded. Check the connection, then open this tab again.</p>';
@@ -1714,13 +1750,13 @@
     if (bankState === 'loading' || bank) return Promise.resolve();
     bankState = 'loading';
     return getJson('/authorities').then(d => { bank = d; bankState = 'ready'; }, () => { bankState = 'failed'; })
-      .then(() => { if (!views.kb.hidden && kbView.name === 'list' && kbTab === 'bank') renderKb(); });
+      .then(() => kbLoaded('bank'));
   }
   const bankLine = c => [c.citation, c.court, !c.citation && c.year ? c.year : ''].filter(Boolean).join(', ');
   const bankChecked = c => c.checkedBy ? 'Checked by ' + c.checkedBy + ', ' + fmtDate(new Date(c.checkedAt)) : c.byAssistant ? 'Added by the assistant and not checked yet' : 'Added by ' + c.addedBy + ' and not checked yet';
   const mayDeleteCase = c => canManage || !c.checkedBy;
   function bankHtml() {
-    let html = '<div class="card-head sub"><div><h3>Case law</h3><p>The court decisions this firm relies on, each with the point it is used for and the side it helps. The assistant searches here before it cites case law, and says which cases a lawyer has checked. A case it adds from its own knowledge is marked as not checked: read it in the law report, correct the entry, then tick it as checked.</p></div>' +
+    let html = '<div class="card-head"><div><h2>Case law</h2><p>The court decisions this firm relies on, each with the point it is used for and the side it helps. The assistant searches here before it cites case law, and says which cases a lawyer has checked. A case it adds from its own knowledge is marked as not checked: read it in the law report, correct the entry, then tick it as checked.</p></div>' +
       '<button type="button" class="btn-solid" data-m="bank-add">Add a case</button></div>';
     if (bankState === 'failed') return html + '<p class="empty">The case bank could not be loaded. Check the connection, then open this tab again.</p>';
     if (!bank) return html + '<p class="empty">Loading the case bank…</p>';
@@ -1986,8 +2022,8 @@
   }
 
   /* ---------- Files of a chat: listed in the chat and in its folder, ready to attach again ---------- */
-  function fileTable(files, canAttach) {
-    return '<table class="tbl"><thead><tr><th>File</th><th class="opt">Added</th><th class="opt">Size</th><th>Part of the chat</th>' + (canAttach ? '<th></th>' : '') + '</tr></thead><tbody>' +
+  function fileTable(files, canAttach, band) {
+    return '<table class="tbl' + (band ? ' band' : '') + '"><thead><tr><th>File</th><th class="opt">Added</th><th class="opt">Size</th><th>Part of the chat</th>' + (canAttach ? '<th></th>' : '') + '</tr></thead><tbody>' +
       files.map((f, i) => '<tr><td>' + (f.a.thumb ? '<img src="' + f.a.thumb + '" alt="">' : '') + '<a class="file-link" href="/chats/files/' + f.a.id + '" target="_blank" rel="noopener">' + esc(f.a.name) + '</a></td>' +
         '<td class="tight opt">' + (f.a.added ? relDay(f.a.added) : '') + '</td><td class="tight opt">' + esc(f.a.size || '') + '</td><td class="tight">' + f.part + '</td>' +
         (canAttach ? '<td class="tight"><button type="button" class="btn" data-again="' + i + '">Attach again</button></td>' : '') + '</tr>').join('') +

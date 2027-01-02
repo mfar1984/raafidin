@@ -31,8 +31,11 @@ class Templates
 
     private const FIELDS = [
         'name', 'stage', 'guide', 'optional', 'document_needed', 'document_type',
-        'deadline_days', 'deadline_months', 'deadline_working_days', 'outcomes', 'records_judgment', 'appeal_deadline',
+        'deadline_days', 'deadline_months', 'deadline_working_days', 'outcomes', 'records_judgment', 'appeal_deadline', 'document_text',
     ];
+
+    /** The fields a step's document may hold in curly brackets, which a case fills in when the document is generated. */
+    public const FORM_FIELDS = ['client', 'firm', 'firm_address', 'firm_phone', 'firm_email', 'case', 'case_number', 'court', 'role', 'lawyer', 'date'];
 
     /**
      * The templates as the firm keeps them, or null when the Settings screen has never saved them:
@@ -118,6 +121,7 @@ class Templates
                 .($time ? ' Time allowed: '.implode(' and ', $time).' from '.$from.'.' : ' No time limit.')
                 .(! empty($st['optional']) ? ' Optional.' : '')
                 .(! empty($st['needFile']) ? ' Needs the document: '.$st['attach'].(($st['docType'] ?? '') !== '' ? ' ('.$st['docType'].')' : '').'.' : '')
+                .(($st['form'] ?? '') !== '' ? ' Generates a document ('.mb_strlen($st['form']).' characters of text).' : '')
                 .(! empty($st['judgment']) ? ' Records the judgment.' : '')
                 .(! empty($st['appeal']) ? ' Its time runs from the judgment, as for an appeal.' : '')
                 .($outs ? ' Outcomes: '.implode('; ', $outs).'.' : '')
@@ -418,6 +422,18 @@ class Templates
             if (($n = self::whole($in, $sent, 0, $max)) !== null) {
                 $step[$key] = $n;
             }
+        }
+
+        // The text of a document the step generates. Its line breaks are kept: they are the layout of the document.
+        if (array_key_exists('document_text', $in) && $in['document_text'] !== null) {
+            if (! is_string($in['document_text']) || mb_strlen($in['document_text']) > 20000) {
+                throw new WorkflowRefused('document_text must be text of up to 20,000 characters.');
+            }
+            $form = trim(str_replace(["\r\n", "\r"], "\n", $in['document_text']));
+            if (preg_match_all('/\{([a-z_]+)\}/', $form, $used) && ($unknown = array_diff(array_unique($used[1]), self::FORM_FIELDS))) {
+                throw new WorkflowRefused('document_text uses '.implode(', ', array_map(fn ($f) => '{'.$f.'}', $unknown)).', which a case cannot fill. The fields are: '.implode(', ', array_map(fn ($f) => '{'.$f.'}', self::FORM_FIELDS)).'. Write anything else as a blank in square brackets.');
+            }
+            $step['form'] = $form;
         }
 
         if (($doc = self::text($in, 'document_needed', 200)) !== null) {

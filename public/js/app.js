@@ -1961,7 +1961,87 @@
 
   let stepSeq = 0;
   const newStep = o => Object.assign({ id: ++stepSeq, stage: '', name: '', guide: '', months: 0, days: 0, workdays: false, from: 'start',
-    optional: false, needFile: false, attach: '', docType: '', outcomes: [], judgment: false, appeal: false }, o);
+    optional: false, needFile: false, attach: '', docType: '', outcomes: [], judgment: false, appeal: false, form: '' }, o);
+
+  /* ---------- Documents a step generates ----------
+     A step can carry the text of a document, with fields in curly brackets that are filled from the case when it is generated.
+     The text below is the built-in letter of appointment: a draft for the firm to check and change under Settings, Templates. */
+  /* Each field with the words that stand in the document, as a blank to write in, when the register cannot fill it. */
+  const FORM_FIELDS = [['client', 'nama anak guam'], ['firm', 'nama firma'], ['firm_address', 'alamat firma'], ['firm_phone', 'no. telefon firma'], ['firm_email', 'e-mel firma'],
+    ['case', 'nama kes'], ['case_number', 'no. kes'], ['court', 'mahkamah'], ['role', 'peranan anak guam'], ['lawyer', 'nama peguam'], ['date', 'tarikh']];
+  const ENGAGEMENT_FORM = [
+    '# SURAT PELANTIKAN DAN WARAN UNTUK BERTINDAK',
+    '# (ENGAGEMENT LETTER / WARRANT TO ACT)',
+    '',
+    'Tarikh: {date}',
+    '',
+    'Kepada:',
+    '{firm}',
+    '{firm_address}',
+    '',
+    'Tuan/Puan,',
+    '',
+    'PERKARA: {case}',
+    'No. kes: {case_number}',
+    'Mahkamah / pihak berkuasa: {court}',
+    '',
+    '1. Saya/Kami, {client} (No. K/P / No. Pendaftaran Syarikat: [                    ]) yang beralamat di [                                                            ], dengan ini melantik dan memberi kuasa kepada Tetuan {firm} untuk bertindak bagi pihak saya/kami sebagai {role} dalam perkara di atas.',
+    '',
+    '2. Tetuan {firm} diberi kuasa untuk mengambil segala langkah yang perlu dalam perkara ini, termasuk menyediakan, menandatangani dan memfailkan dokumen, hadir di mahkamah atau di hadapan pihak berkuasa yang berkenaan, berunding dengan pihak lawan, dan menerima serahan dokumen bagi pihak saya/kami.',
+    '',
+    '3. Saya/Kami mengesahkan bahawa maklumat dan dokumen yang diberikan kepada Tetuan {firm} adalah benar dan lengkap setakat pengetahuan saya/kami, dan saya/kami akan memaklumkan sebarang perubahan dengan segera.',
+    '',
+    '4. Yuran guaman dan perbelanjaan: [                                                            ]. Deposit permulaan: RM [               ].',
+    '',
+    '5. Pelantikan ini berkuat kuasa dari tarikh surat ini sehingga perkara di atas selesai, atau sehingga ditamatkan secara bertulis oleh mana-mana pihak.',
+    '',
+    'Ditandatangani oleh:',
+    '',
+    '',
+    '______________________________',
+    'Nama: {client}',
+    'No. K/P / No. Pendaftaran Syarikat:',
+    'Tarikh:',
+    '',
+    'Diterima oleh:',
+    '',
+    '',
+    '______________________________',
+    '{lawyer}',
+    'bagi pihak Tetuan {firm}',
+    'Tarikh:'
+  ].join('\n');
+  /* The text a step generates: its own, or the built-in letter for a step that is named after it and has none. */
+  const formOf = st => (st.form || '').trim() || (/engagement letter|warrant to act|surat pelantikan|waran (untuk )?bertindak/i.test(st.name || '') ? ENGAGEMENT_FORM : '');
+  /* What each field stands for in this case. A field the register cannot fill is left as a blank to write in. */
+  function formValues(c) {
+    const g = settings.general, f = c.flow || {}, d = new Date();
+    const place = [g.addr, [g.postcode, g.city].filter(Boolean).join(' '), g.state].map(x => (x || '').trim()).filter(Boolean).join(', ');
+    return { client: c.client, firm: firm, firm_address: place, firm_phone: g.phone, firm_email: g.email, 'case': c.name, case_number: c.number, court: c.authority,
+      role: f.role, lawyer: g.person, date: pad2(d.getDate()) + '.' + pad2(d.getMonth() + 1) + '.' + d.getFullYear() };
+  }
+  function fillDoc(text, c) {
+    const v = formValues(c);
+    return text.replace(/\{([a-z_]+)\}/g, (m, k) => !(k in v) ? m : (v[k] || '').trim() || '[' + (FORM_FIELDS.find(x => x[0] === k) || [k, k])[1] + ']');
+  }
+  /* Downloads the step's document as a Word file, with the names of this case filled in. Lines that start with # are centred headings. */
+  function makeForm(c, st) {
+    const text = fillDoc(formOf(st), c);
+    if (!text) return;
+    const body = text.split('\n').map(l => /^#\s?/.test(l) ? '<p class="c"><b>' + esc(l.replace(/^#\s?/, '')) + '</b></p>' : '<p>' + (esc(l) || '&nbsp;') + '</p>').join('');
+    const title = (st.name + (c.client ? ' - ' + c.client : '')).replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
+    const page = '<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40">' +
+      '<head><meta charset="utf-8"><title>' + esc(title) + '</title><style>body{font-family:"Times New Roman",serif;font-size:12pt;line-height:1.5}p{margin:0;white-space:pre-wrap}.c{text-align:center}</style></head>' +
+      '<body>' + body + '</body></html>';
+    const url = URL.createObjectURL(new Blob(['\ufeff', page], { type: 'application/msword' }));
+    const a = el('a'); a.href = url; a.download = title + '.doc';
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+    logEvent('Case', 'Generated a document', c.name + ': ' + st.name);
+    const blanks = (text.match(/\[[^\]]*\]/g) || []).length;
+    toast('“' + title + '.doc” was downloaded with the names of this case filled in.' + (blanks ? ' Fill in the blanks left in square brackets.' : '') + (st.needFile ? ' Then attach the signed copy to mark the step done.' : ''));
+  }
+
   /* A copy of some steps with fresh ids, keeping the links between them (counted from, opens, skips). */
   function cloneSteps(steps) {
     const map = {};
@@ -2169,7 +2249,7 @@
   const nameIn = (steps, id) => { const x = steps.find(y => y.id === id); return x ? x.name : ''; };
   const fromText = (steps, st) => 'after ' + (st.from !== 'start' && nameIn(steps, st.from) ? '“' + nameIn(steps, st.from) + '”' : 'the workflow starts');
   const gatesOf = (steps, st) => { const g = []; steps.forEach(x => x.outcomes.forEach(o => { if (o.opens.includes(st.id)) g.push({ step: x, out: o }); })); return g; };
-  const stepTags = st => (st.optional ? '<span class="tag soft">Optional</span>' : '') + (st.needFile ? '<span class="tag">Attachment required</span>' : '') +
+  const stepTags = st => (st.optional ? '<span class="tag soft">Optional</span>' : '') + (st.needFile ? '<span class="tag">Attachment required</span>' : '') + (formOf(st) ? '<span class="tag soft">Generates a document</span>' : '') +
     (st.judgment ? '<span class="tag">Records the judgment</span>' : '') + (st.appeal ? '<span class="tag">Appeal deadline from judgment</span>' : '');
   const names = (steps, ids) => ids.map(i => nameIn(steps, i)).filter(Boolean).map(esc).join(', ');
   const outcomeLine = (steps, o) => '<span class="s-line"><b>' + esc(o.name) + ':</b> ' +
@@ -2287,6 +2367,7 @@
     $('#st-optional').checked = !!(st && st.optional);
     $('#st-needfile').checked = !!(st && st.needFile);
     $('#st-attach').value = st ? st.attach : '';
+    $('#st-form').value = st ? formOf(st) : '';
     $('#st-judgment').checked = !!(st && st.judgment);
     $('#st-appeal').checked = !!(st && st.appeal);
     $('#st-name-err').hidden = true;
@@ -2304,7 +2385,7 @@
       stage: $('#st-stage').value.trim(), name: name, guide: $('#st-guide').value.trim(),
       months: num('#st-months'), days: num('#st-days'), workdays: $('#st-workdays').checked, from: from === 'start' ? 'start' : +from,
       optional: $('#st-optional').checked, needFile: $('#st-needfile').checked || !!$('#st-attach').value.trim(), attach: $('#st-attach').value.trim(), docType: $('#st-doctype').value,
-      judgment: $('#st-judgment').checked, appeal: $('#st-appeal').checked,
+      judgment: $('#st-judgment').checked, appeal: $('#st-appeal').checked, form: $('#st-form').value.replace(/\r\n?/g, '\n').trim(),
       outcomes: outDraft.filter(o => o.name.trim()).map(o => ({ name: o.name.trim(), opens: o.opens.slice(), skips: o.skips.filter(i => !o.opens.includes(i)) }))
     };
     if (stepEdit) Object.assign(stepEdit, data); else t.steps.push(newStep(data));
@@ -2650,7 +2731,8 @@
       : '<b>' + esc(dueText(f, st)) + '</b>' + (d && d.appeal ? 'Appeal deadline from the judgment' : '');
     const acts = st.done || (st.skipped && !by) ? '<button type="button" class="btn" data-c="undo" data-id="' + st.id + '">Undo</button>'
       : st.skipped || wait ? ''
-      : '<button type="button" class="btn" data-c="done" data-id="' + st.id + '">' + (st.needFile && !st.file ? 'Attach and mark done' : 'Mark done') + '</button>' +
+      : (formOf(st) ? '<button type="button" class="btn" data-c="make" data-id="' + st.id + '">Generate document</button>' : '') +
+        '<button type="button" class="btn" data-c="done" data-id="' + st.id + '">' + (st.needFile && !st.file ? 'Attach and mark done' : 'Mark done') + '</button>' +
         (st.optional ? '<button type="button" class="btn" data-c="skip" data-id="' + st.id + '">Not needed</button>' : '');
     return '<div class="step' + (st.done ? ' done' : st.skipped ? ' skip' : wait ? ' wait' : now ? ' now' : '') + '">' +
       '<span class="node"' + (st.done ? ' aria-label="Done"' : '') + '>' + (st.done ? svg(GLYPH.check) : i + 1) + '</span>' +
@@ -3005,6 +3087,7 @@
       return;
     }
     const st = c.flow ? c.flow.steps.find(x => x.id === id) : null; if (!st) return;
+    if (a === 'make') { makeForm(c, st); return; }
     if (a === 'done') finish(c, st);
     if (a === 'outcome') {
       if (st.judgment) { const lv = $('#lvl-pick'); if (!lv.value) { lv.focus(); return; } st.level = lv.value; }

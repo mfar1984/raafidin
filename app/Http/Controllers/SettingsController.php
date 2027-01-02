@@ -27,7 +27,7 @@ class SettingsController extends Controller
      */
     private const FROM_SCREEN = [
         'Chat' => ['Downloaded a draft'],
-        'Case' => ['Added a stage', 'Completed a step', 'Started a workflow', 'Marked a bundle as final', 'Downloaded a bundle as PDF'],
+        'Case' => ['Added a stage', 'Completed a step', 'Started a workflow', 'Marked a bundle as final', 'Downloaded a bundle as PDF', 'Generated a document'],
         'Settings' => ['Changed a workflow template', 'Duplicated a workflow template', 'Deleted a workflow template', 'Added a workflow step', 'Changed a workflow step', 'Deleted a workflow step'],
     ];
 

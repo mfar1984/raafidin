@@ -293,6 +293,14 @@
     'Appeal deadline from the judgment', 'Tarikh akhir rayuan dari penghakiman',
     'Undo', 'Buat asal',
     'Attach and mark done', 'Lampirkan dan tandakan selesai',
+    'Generate document', 'Jana dokumen',
+    'Generates a document', 'Menjana dokumen',
+    'Generated a document', 'Menjana dokumen',
+    'Document to generate', 'Dokumen untuk dijana',
+    'Text of the document', 'Teks dokumen',
+    'For example, the firm\'s letter of appointment', 'Contohnya, surat pelantikan firma',
+    'A case shows “Generate document” at this step and downloads this text as a Word file with its own names filled in. Write a field in curly brackets where a name belongs: {client}, {firm}, {firm_address}, {firm_phone}, {firm_email}, {case}, {case_number}, {court}, {role}, {lawyer}, {date}. Start a line with # for a centred heading. Leave a blank to fill by hand in square brackets.',
+      'Kes menunjukkan “Jana dokumen” pada langkah ini dan memuat turun teks ini sebagai fail Word dengan nama kes itu sudah terisi. Tulis medan dalam kurungan kerawang di tempat nama diperlukan: {client}, {firm}, {firm_address}, {firm_phone}, {firm_email}, {case}, {case_number}, {court}, {role}, {lawyer}, {date}. Mulakan baris dengan # untuk tajuk di tengah. Tinggalkan ruang kosong untuk diisi dengan tangan dalam kurungan siku.',
     'Mark done', 'Tandakan selesai',
     'Outcome of this step', 'Hasil langkah ini',
     'Court that gave the judgment', 'Mahkamah yang memberi penghakiman',
@@ -1115,6 +1123,9 @@
     m = /^Deleted the step (“.+”)$/.exec(s);
     return m ? 'Memadam langkah ' + m[1] : null;
   }
+  add('“(.+\\.doc)” was downloaded with the names of this case filled in\\.( Fill in the blanks left in square brackets\\.)?( Then attach the signed copy to mark the step done\\.)?', function (m) {
+    return '“' + m[1] + '” telah dimuat turun dengan nama kes ini sudah terisi.' + (m[2] ? ' Isi ruang kosong dalam kurungan siku.' : '') + (m[3] ? ' Kemudian lampirkan salinan bertandatangan untuk menandakan langkah selesai.' : '');
+  });
   /* One line of what the assistant changed in a case's bundles. */
   function bundleLine(s) {
     var m = /^Added the bundle (“.+”) with (\d+) documents?$/.exec(s);

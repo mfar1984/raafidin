@@ -656,6 +656,7 @@ body.can-panel .rail .toggle { visibility: visible; }
 }
 .flow-start select { width: auto; min-width: 16rem; height: 2.75rem; margin-top: 0; }
 .dialog textarea { height: auto; min-height: 4.5rem; padding: .6rem .85rem; line-height: 1.45; resize: vertical; }
+.dialog textarea.tall { min-height: 14rem; font-size: .9rem; }
 .dialog .row2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 1rem; }
 .dialog label.check { display: flex; align-items: flex-start; gap: .6rem; font-weight: 500; }
 .dialog label.check input { flex: none; width: 1.1rem; height: 1.1rem; margin: .15rem 0 0; accent-color: #000; }

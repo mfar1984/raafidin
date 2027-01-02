@@ -431,6 +431,11 @@
         </div>
         <p class="hint">The file is saved to the case folder and linked to this step.</p>
       </fieldset>
+      <fieldset class="box"><legend>Document to generate</legend>
+        <label for="st-form">Text of the document <span class="opt-note">(optional)</span></label>
+        <textarea id="st-form" class="tall" spellcheck="false" placeholder="For example, the firm's letter of appointment"></textarea>
+        <p class="hint">A case shows “Generate document” at this step and downloads this text as a Word file with its own names filled in. Write a field in curly brackets where a name belongs: {client}, {firm}, {firm_address}, {firm_phone}, {firm_email}, {case}, {case_number}, {court}, {role}, {lawyer}, {date}. Start a line with # for a centred heading. Leave a blank to fill by hand in square brackets.</p>
+      </fieldset>
       <div class="dialog-actions">
         <button type="button" class="btn" id="step-cancel">Cancel</button>
         <button type="submit" class="btn-solid" id="step-save">Add step</button>

@@ -295,6 +295,14 @@ class TemplateToolsTest extends TestCase
             $this->assertStringContainsString($why, $result['text']);
         }
 
+        // A step can carry the text of a document a case generates, with its line breaks kept.
+        $tools->run('update_template_step', ['template_id' => 1, 'step_id' => 1, 'document_text' => "# SAMPLE LETTER\r\n\r\nTo {firm}, from {client}.\nIC: [          ]\n"]);
+        $this->assertSame("# SAMPLE LETTER\n\nTo {firm}, from {client}.\nIC: [          ]", $this->templates()[0]['steps'][0]['form']);
+        $this->assertStringContainsString('[1] Pemfailan: Failkan writ. No time limit. Generates a document (59 characters of text).', $tools->run('read_workflow_template', ['template_id' => 1])['text']);
+        $refused = $tools->run('update_template_step', ['template_id' => 1, 'step_id' => 1, 'document_text' => 'Dear {client_ic}']);
+        $this->assertTrue($refused['error']);
+        $this->assertStringContainsString('{client_ic}, which a case cannot fill', $refused['text']);
+
         // The other template was never touched.
         $this->assertSame($this->saved()[1], $this->templates()[1]);
     }

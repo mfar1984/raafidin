@@ -61,6 +61,7 @@ class TemplateTools implements Tools
             'deadline_days' => ['type' => 'integer', 'description' => 'Days allowed for the step. 0 with deadline_months 0 means no time limit.'],
             'deadline_months' => ['type' => 'integer', 'description' => 'Calendar months allowed for the step, on top of the days.'],
             'deadline_working_days' => ['type' => 'boolean', 'description' => 'True when the days are working days only.'],
+            'document_text' => ['type' => 'string', 'description' => 'The full text of a document this step generates, for example a letter of appointment. A case then offers "Generate document" at the step and downloads the text as a Word file with its own names filled in. Put a field in curly brackets where a name belongs: '.implode(', ', array_map(fn ($f) => '{'.$f.'}', Templates::FORM_FIELDS)).'. Anything else the case must supply is a blank in square brackets, to fill by hand. Start a line with # for a centred heading. An empty string removes the document.'],
             'records_judgment' => ['type' => 'boolean', 'description' => 'True for the one step at which the judgment is recorded. The case then asks for its date and the level of court.'],
             'appeal_deadline' => ['type' => 'boolean', 'description' => 'True for the step of filing an appeal: its time then runs from the recorded judgment, 14 days from a subordinate court or one month from the High Court.'],
         ];
